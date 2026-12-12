@@ -597,8 +597,8 @@ func (s pooledSource) with(ctx context.Context, fn func(*reader) error) error {
 }
 
 // standaloneSource owns a single reader for a Repo opened outside the
-// pool — inside a Git hook, where the reader must see the hook's
-// quarantined objects through the environment Git gave the hook.
+// pool — inside a Git hook, where the reader must use the object-store
+// environment Git gave the hook.
 type standaloneSource struct {
 	gate chan struct{}
 	path string

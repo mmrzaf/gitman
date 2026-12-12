@@ -63,8 +63,7 @@ func (s *Service) PruneGitPins(ctx context.Context) error {
 		})
 		stop()
 		if err == nil && gr != nil {
-			// Do not repack while a push may be writing refs: a push's
-			// objects are still in quarantine, and git gc cannot see them.
+			// Do not repack while a push writes its refs and receipt.
 			// Skip this pass if a push holds the lock; otherwise repack
 			// while holding it, so a push cannot start mid-repack.
 			release, locked, lockErr := gr.TryMutationLock(r.ID)
@@ -74,9 +73,12 @@ func (s *Service) PruneGitPins(ctx context.Context) error {
 			case !locked:
 				// A push holds the lock; the next retention pass retries.
 			default:
-				gcCtx, stopGC := context.WithTimeout(ctx, repoGitPruneTimeout)
-				err = gr.AutoGC(gcCtx)
-				stopGC()
+				_, err = gr.RemoveStaleQuarantines(time.Now())
+				if err == nil {
+					gcCtx, stopGC := context.WithTimeout(ctx, repoGitPruneTimeout)
+					err = gr.AutoGC(gcCtx)
+					stopGC()
+				}
 				release()
 			}
 		}

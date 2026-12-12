@@ -31,10 +31,11 @@ const (
 	ProcReceive = "proc-receive"
 )
 
-// gitHookEnv lists the variables Git sets for a hook that the hook's own
-// Git commands must see. During receive-pack, incoming objects may sit in a
-// quarantine directory named by these variables until the push is
-// accepted.
+// gitHookEnv lists the object-store variables Git may set for a hook, which
+// the hook's own Git commands must then see too. receive-pack moves a
+// push's objects out of its quarantine before it runs proc-receive (a test
+// in internal/git pins this), so they are normally unset there; they are
+// passed on so the hook reads whatever store Git gave it.
 var gitHookEnv = []string{
 	"GIT_QUARANTINE_PATH",
 	"GIT_OBJECT_DIRECTORY",
