@@ -635,3 +635,29 @@ func TestAdminRunCancel(t *testing.T) {
 		t.Error("expected a non-numeric run number to be rejected")
 	}
 }
+
+func TestAdminVariableSetListUnset(t *testing.T) {
+	env, _, _ := newAdminEnv(t)
+	ctx := t.Context()
+	if err := adminVariableList(ctx, env, nil); err != nil || !strings.Contains(outputOf(env), "No instance variables.") {
+		t.Fatalf("empty list: %v %q", err, outputOf(env))
+	}
+	if err := adminVariableSet(ctx, env, []string{"JAVA_OPTS", "-Xmx1g -Dfile.encoding=UTF-8"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := adminVariableSet(ctx, env, []string{"GITMAN_REF", "main"}); err == nil || !strings.Contains(err.Error(), "reserved") {
+		t.Fatalf("a reserved name: %v", err)
+	}
+	if err := adminVariableList(ctx, env, nil); err != nil || !strings.Contains(outputOf(env), "JAVA_OPTS=-Xmx1g -Dfile.encoding=UTF-8\n") {
+		t.Fatalf("list: %v %q", err, outputOf(env))
+	}
+	if err := adminVariableUnset(ctx, env, []string{"JAVA_OPTS"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := adminVariableUnset(ctx, env, []string{"JAVA_OPTS"}); err == nil {
+		t.Fatal("unsetting a missing variable succeeded")
+	}
+	if err := adminVariableSet(ctx, env, []string{"ONLY_A_NAME"}); err == nil || !strings.Contains(err.Error(), "usage:") {
+		t.Fatalf("missing value: %v", err)
+	}
+}

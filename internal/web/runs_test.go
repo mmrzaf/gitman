@@ -302,3 +302,22 @@ func TestRunsTableShowsCommitDurationWhoAndTarget(t *testing.T) {
 		t.Error("a run's commit does not link to it")
 	}
 }
+
+func TestRunPageListsTheInstanceVariablesTheRunGot(t *testing.T) {
+	database, store, b := setupWithStore(t)
+	signIn(t, database, b, "darius", false)
+	repo := seedFilesRepo(t, database, store, b)
+	svc := ci.NewService(database)
+	if err := svc.SetVariable(context.Background(), "MIRROR", "https://mirror.invalid", ""); err != nil {
+		t.Fatal(err)
+	}
+	runningRun(t, b, database, repo, store, svc)
+	if err := svc.SetVariable(context.Background(), "LATER", "not this run's", ""); err != nil {
+		t.Fatal(err)
+	}
+	resp, body := b.do(http.MethodGet, "/waiotech/runs/1", nil, nil)
+	expect(t, resp, body, http.StatusOK, "Instance variables", "MIRROR", "https://mirror.invalid")
+	if strings.Contains(body, "LATER") {
+		t.Fatal("the run page shows a variable set after the run was created")
+	}
+}

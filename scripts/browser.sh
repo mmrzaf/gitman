@@ -16,6 +16,8 @@ bootstrap_admin
 "$BIN" admin repo create --description "Shared Terraform modules for every environment" infrastructure-terraform-modules-shared >/dev/null
 TOKEN=$("$BIN" admin token create --write --repos demo,waiotech darius laptop | awk '/^Token:/ {print $2}')
 "$BIN" admin token create --days 90 --repos demo darius ci-readonly >/dev/null
+"$BIN" admin variable set NPM_CONFIG_REGISTRY https://registry.example.com/npm/ >/dev/null
+"$BIN" admin variable set GOPROXY https://goproxy.example.com,direct >/dev/null
 "$BIN" admin rule set --run --deploy demo branch main >/dev/null
 "$BIN" admin rule set --run --deploy waiotech branch main >/dev/null
 "$BIN" admin rule set --run --deploy --push admins demo tag 'v*' >/dev/null

@@ -37,6 +37,8 @@ const (
 	RuleDeleted              = "rule.deleted"
 	SecretSet                = "secret.set"
 	SecretDeleted            = "secret.deleted"
+	VariableSet              = "variable.set"
+	VariableDeleted          = "variable.deleted"
 	PersonAdded              = "person.added"
 	PersonDisabled           = "person.disabled"
 	PersonEnabled            = "person.enabled"

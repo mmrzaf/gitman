@@ -220,8 +220,9 @@ removes them when the run ends.
 - A run's **target** is the one whose pattern matches the ref most
   specifically. A step with `when: target` runs only when some target
   matched; `when: production` only when that one did.
-- Every step gets these variables, and the matched target's `env` on top
-  of the pipeline's:
+- Every step gets the instance variables an admin set on **Variables**,
+  the pipeline's `env` over them, the matched target's `env` over that, and
+  these:
   - `GITMAN_REPO`, `GITMAN_RUN`, `GITMAN_COMMIT`, `GITMAN_SHORT`;
   - `GITMAN_REF`, `GITMAN_REF_KIND`, `GITMAN_TARGET`;
   - `GITMAN_VERSION`: for a tag, its name made safe as an image tag; for
@@ -344,6 +345,7 @@ gitman admin rule set [--push everyone|admins|people] [--people a,b] [--force] [
                       [--run] [--docker] [--secrets] [--deploy] <repo> branch|tag <pattern>
 gitman admin rule delete <repo> branch|tag <pattern>
 gitman admin run cancel <repo> <number>
+gitman admin variable list | set <name> <value> | unset <name>
 gitman admin worker cleanup
 gitman admin images list [--worker ID] [--class required|built|other] [--json]
 gitman admin images missing

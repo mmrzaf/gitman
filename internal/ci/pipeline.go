@@ -196,15 +196,17 @@ func (rc RunContext) Variables() map[string]string {
 	}
 }
 
-// ResolvedEnv returns the full environment for one run of this pipeline:
-// Gitman's built-in variables, then the pipeline's shared env, then the
-// resolved target's own env layered on top (a target's env overrides the
-// shared env for the same key). Because env keys are validated at parse
-// time to never start with "GITMAN_" (see validateEnv), the built-ins can
-// never be shadowed by either layer, and this function does not need to
-// defend against that itself.
-func (c *Config) ResolvedEnv(rc RunContext) map[string]string {
-	out := make(map[string]string, len(c.Env)+8)
+// ResolvedEnv returns the full environment for one run of this pipeline,
+// each layer overriding the one before it for the same name: the instance
+// variables the run was created with, Gitman's built-in variables, the
+// pipeline's shared env, then the resolved target's own env. Neither
+// instance variables nor env keys may start with "GITMAN_" (see
+// ValidateVariable and validateEnv), so nothing shadows a built-in.
+func (c *Config) ResolvedEnv(rc RunContext, instance map[string]string) map[string]string {
+	out := make(map[string]string, len(instance)+len(c.Env)+8)
+	for k, v := range instance {
+		out[k] = v
+	}
 	for k, v := range rc.Variables() {
 		out[k] = v
 	}

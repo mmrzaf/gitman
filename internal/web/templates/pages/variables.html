@@ -1,0 +1,74 @@
+{{define "content"}}
+{{$d := .Data}}
+<div class="page page-narrow">
+<header class="page-header">
+  <div class="page-header-text">
+    <h1 class="page-title" id="variables-title">Variables</h1>
+    <p class="page-subtitle">Environment variables every pipeline gets, such as a package mirror. A pipeline's own <span class="mono">env</span> overrides them. They are not secret: anyone who can read a run sees the values it got.</p>
+  </div>
+  <div class="page-actions">
+    {{- if lt (len $d.Variables) $d.Limit}}
+    <a class="btn btn-primary" href="/variables?dialog=variable-new" data-dialog-open="variable-new" data-command="Add an instance variable">{{template "icon" "plus"}}New variable</a>
+    {{- end}}
+  </div>
+</header>
+<section class="panel" aria-labelledby="variables-title">
+{{- if $d.Variables}}
+  <div class="table-scroll">
+    <table class="table table-cards">
+      <thead><tr><th scope="col">Name</th><th scope="col">Value</th><th scope="col">Set</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+      <tbody>
+      {{- range $d.Variables}}
+        <tr>
+          <th scope="row" class="table-rowheader cell-shrink mono"><div class="table-cell">{{.Name}}</div></th>
+          <td data-label="Value" class="variable-value mono"><div class="table-cell" tabindex="0">{{if .Value}}{{.Value}}{{else}}<span class="muted">empty</span>{{end}}</div></td>
+          <td data-label="Set" class="cell-shrink cell-muted"><div class="table-cell">{{template "time" .UpdatedAt}}{{with .UpdatedBy}} by <span class="mono">{{.}}</span>{{end}}</div></td>
+          <td data-label="Actions" class="cell-shrink cell-end"><div class="table-cell">
+            <details class="menu" data-menu>
+              <summary class="btn btn-ghost btn-icon btn-sm" aria-label="Actions for the variable {{.Name}}">{{template "icon" "more"}}</summary>
+              <div class="menu-list">
+                <a class="menu-item" href="/variables?dialog=variable-edit&amp;name={{.Name}}">{{template "icon" "edit"}}Change value</a>
+                <form method="post" action="/variables/delete" data-confirm="Remove the variable {{.Name}}?" data-confirm-detail="Runs created from now on stop getting it. Runs already created keep it." data-confirm-action="Remove variable">
+                  <input type="hidden" name="name" value="{{.Name}}">
+                  <button type="submit" class="menu-item menu-item-danger">{{template "icon" "trash"}}Remove variable</button>
+                </form>
+              </div>
+            </details>
+          </div></td>
+        </tr>
+      {{- end}}
+      </tbody>
+    </table>
+  </div>
+{{- else}}
+  {{template "empty" (emptyModel "code" "No variables yet" "Add one to give every pipeline the same setting without repeating it in each repository." false)}}
+{{- end}}
+</section>
+
+<dialog class="dialog" id="variable-new" aria-labelledby="variable-new-title" data-dialog{{if eq $d.Dialog "variable-new"}} open{{end}}>
+  <form method="post" action="/variables" class="form">
+    <header class="dialog-header"><h2 class="dialog-title" id="variable-new-title">New variable</h2>{{template "dialog-close" "/variables"}}</header>
+    <div class="dialog-body">
+      {{template "form-error" $d.NewForm.Error}}
+      {{template "field" field $d.NewForm "name" "Name" "text" "required" "autofocus" "autocomplete:off" "id:variable-new-name" "hint:Uppercase letters, digits and underscores, e.g. NPM_CONFIG_REGISTRY."}}
+      {{template "field" field $d.NewForm "value" "Value" "text" "autocomplete:off" "id:variable-new-value"}}
+    </div>
+    <footer class="dialog-footer"><button type="button" class="btn js-only" data-dialog-close>Cancel</button><button type="submit" class="btn btn-primary">Save variable</button></footer>
+  </form>
+</dialog>
+{{- if eq $d.Dialog "variable-edit"}}
+<dialog class="dialog" id="variable-edit" aria-labelledby="variable-edit-title" data-dialog open>
+  <form method="post" action="/variables" class="form">
+    <input type="hidden" name="mode" value="edit">
+    <input type="hidden" name="name" value="{{$d.Editing}}">
+    <header class="dialog-header"><h2 class="dialog-title" id="variable-edit-title">Change <span class="mono">{{$d.Editing}}</span></h2>{{template "dialog-close" "/variables"}}</header>
+    <div class="dialog-body">
+      {{template "form-error" $d.EditForm.Error}}
+      {{template "field" field $d.EditForm "value" "Value" "text" "autofocus" "autocomplete:off" "id:variable-edit-value" "hint:Runs created from now on get the new value."}}
+    </div>
+    <footer class="dialog-footer"><button type="button" class="btn js-only" data-dialog-close>Cancel</button><button type="submit" class="btn btn-primary">Save value</button></footer>
+  </form>
+</dialog>
+{{- end}}
+</div>
+{{end}}

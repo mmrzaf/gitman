@@ -23,6 +23,7 @@ func TestAdminOnlyPagesRequireAnAdmin(t *testing.T) {
 		{"/operations", "Repository recovery"},
 		{"/workers", "Workers"},
 		{"/sessions", "Sessions"},
+		{"/variables", "Variables"},
 	} {
 		t.Run(page.path, func(t *testing.T) {
 			resp, body := admin.do(http.MethodGet, page.path, nil, nil)
@@ -152,4 +153,53 @@ func TestWorkersPageSummarizesBlockedQueuedRuns(t *testing.T) {
 	}
 	resp, body := admin.do(http.MethodGet, "/workers", nil, nil)
 	expect(t, resp, body, http.StatusOK, "1 queued run: No ready worker has the required image docker.io/library/alpine:3.20", "Operations")
+}
+
+func TestVariablesPageSetsChangesAndRemovesAVariable(t *testing.T) {
+	database, admin := setup(t)
+	signIn(t, database, admin, "lead", true)
+	member := newBrowser(t, admin.server)
+	signIn(t, database, member, "member", false)
+
+	// A member can neither change nor remove one.
+	for _, attempt := range []struct {
+		path   string
+		values url.Values
+	}{
+		{"/variables", url.Values{"name": {"MIRROR"}, "value": {"https://mirror.invalid"}}},
+		{"/variables/delete", url.Values{"name": {"MIRROR"}}},
+	} {
+		resp, body := member.do(http.MethodPost, attempt.path, attempt.values, nil)
+		expect(t, resp, body, http.StatusForbidden, "Only admins")
+	}
+
+	resp, body := admin.do(http.MethodGet, "/variables", nil, nil)
+	expect(t, resp, body, http.StatusOK, "No variables yet", "New variable")
+
+	resp, body = admin.do(http.MethodPost, "/variables", url.Values{"name": {"GITMAN_REPO"}, "value": {"x"}}, nil)
+	expect(t, resp, body, http.StatusUnprocessableEntity, "reserved for Gitman", `id="variable-new"`, "GITMAN_REPO")
+
+	resp, _ = admin.do(http.MethodPost, "/variables", url.Values{"name": {"MIRROR"}, "value": {" https://mirror.invalid/<b> "}}, nil)
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("set = %d", resp.StatusCode)
+	}
+	resp, body = admin.do(http.MethodGet, "/variables", nil, nil)
+	expect(t, resp, body, http.StatusOK, "MIRROR", "https://mirror.invalid/&lt;b&gt;", "by <span class=\"mono\">lead</span>")
+
+	resp, body = admin.do(http.MethodGet, "/variables?dialog=variable-edit&name=MIRROR", nil, nil)
+	expect(t, resp, body, http.StatusOK, `id="variable-edit"`, `value=" https://mirror.invalid/&lt;b&gt; "`)
+	resp, body = admin.do(http.MethodGet, "/variables?dialog=variable-edit&name=NOT_SET", nil, nil)
+	if resp.StatusCode != http.StatusOK || strings.Contains(body, `id="variable-edit"`) {
+		t.Fatalf("an edit link for a missing variable opened a dialog: %d", resp.StatusCode)
+	}
+
+	resp, body = admin.do(http.MethodPost, "/variables", url.Values{"mode": {"edit"}, "name": {"MIRROR"}, "value": {"line\nbreak"}}, nil)
+	expect(t, resp, body, http.StatusUnprocessableEntity, `id="variable-edit"`, "control character")
+
+	resp, _ = admin.do(http.MethodPost, "/variables/delete", url.Values{"name": {"MIRROR"}}, nil)
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("delete = %d", resp.StatusCode)
+	}
+	resp, body = admin.do(http.MethodGet, "/variables", nil, nil)
+	expect(t, resp, body, http.StatusOK, "Removed MIRROR", "No variables yet")
 }

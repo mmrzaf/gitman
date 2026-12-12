@@ -29,13 +29,19 @@ func insertRun(ctx context.Context, tx postgres.Querier, run *Created, p CreateP
 		images = append(images, cfg.Image)
 		images = append(images, cfg.Requires...)
 	}
-	_, err := tx.Exec(ctx, `
+	variables, err := snapshotVariables(ctx, tx)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `
 		INSERT INTO runs (id, repo_id, number, commit_hash, ref_kind, ref_name, trigger, triggered_by, push_id,
-		                  status, reason, target, version, allow_secrets, pipeline, finished_at, timeout_ns, required_images)
+		                  status, reason, target, version, allow_secrets, pipeline, finished_at, timeout_ns, required_images,
+		                  instance_variables)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, ''), NULLIF($9, ''), $10, $11, $12, $13, $14,
-		        $16::bytea, CASE WHEN $15 THEN now() END, $17, $18)
+		        $16::bytea, CASE WHEN $15 THEN now() END, $17, $18, $19::jsonb)
 	`, run.ID, p.RepoID, number, p.Commit, string(p.RefKind), p.RefName, p.Trigger, p.PersonID, p.PushID,
-		run.Status, run.Reason, run.Target, run.Version, p.Decision.AllowSecrets, finished, p.Pipeline, int64(timeout), normalizeImages(images))
+		run.Status, run.Reason, run.Target, run.Version, p.Decision.AllowSecrets, finished, p.Pipeline, int64(timeout), normalizeImages(images),
+		variables)
 	if err != nil {
 		return fmt.Errorf("insert run: %w", err)
 	}
@@ -396,6 +402,7 @@ func claimNextRun(ctx context.Context, tx postgres.Tx, workerID, fetchTokenHash 
 
 func claimNextRunForRepo(ctx context.Context, tx postgres.Tx, workerID, fetchTokenHash string, timeout time.Duration, images []string, repoID string) (*Claim, error) {
 	c := &Claim{}
+	var variables []byte
 	err := tx.QueryRow(ctx, `
 		UPDATE runs SET status = 'running', started_at = now(), worker_id = $1, fetch_token_hash = $2,
  deadline_at = now() + (COALESCE(NULLIF(timeout_ns, 0), $3)::double precision / 1000000000) * interval '1 second'
@@ -405,11 +412,15 @@ func claimNextRunForRepo(ctx context.Context, tx postgres.Tx, workerID, fetchTok
 			FOR UPDATE SKIP LOCKED LIMIT 1
 		) AND repos.id = runs.repo_id
 		RETURNING runs.id, runs.repo_id, repos.name, runs.number, runs.commit_hash, runs.ref_kind,
-		          runs.ref_name, runs.target, runs.version, runs.allow_secrets, runs.pipeline, runs.deadline_at
+		          runs.ref_name, runs.target, runs.version, runs.allow_secrets, runs.pipeline, runs.deadline_at,
+		          runs.instance_variables
 	`, workerID, fetchTokenHash, int64(timeout), images, repoID).Scan(&c.RunID, &c.RepoID, &c.RepoName, &c.Number, &c.Commit, &c.RefKind,
-		&c.RefName, &c.Target, &c.Version, &c.AllowSecrets, &c.Pipeline, &c.Deadline)
+		&c.RefName, &c.Target, &c.Version, &c.AllowSecrets, &c.Pipeline, &c.Deadline, &variables)
 	if err != nil {
 		return nil, postgres.NormalizeNotFound(err)
+	}
+	if c.InstanceVariables, err = decodeVariables(variables); err != nil {
+		return nil, err
 	}
 	rows, err := tx.Query(ctx, `SELECT id, index, name, type, status = 'skipped' FROM steps WHERE run_id = $1 ORDER BY index`, c.RunID)
 	if err != nil {
@@ -682,18 +693,25 @@ func selectRunningRunIDs(ctx context.Context, q postgres.Querier) (map[string]bo
 
 func selectRunDetail(ctx context.Context, q postgres.Querier, repoID string, number int64) (*RunDetail, error) {
 	d := &RunDetail{}
+	var variables, pipeline []byte
 	err := q.QueryRow(ctx, `
-		SELECT `+summaryColumns+`, r.repo_id, r.version, r.allow_secrets, r.cancel_requested
+		SELECT `+summaryColumns+`, r.repo_id, r.version, r.allow_secrets, r.cancel_requested,
+		       r.instance_variables, CASE WHEN r.instance_variables <> '{}'::jsonb THEN r.pipeline END
 		FROM runs r
 		JOIN repos ON repos.id = r.repo_id
 		LEFT JOIN people p ON p.id = r.triggered_by
 		WHERE r.repo_id = $1 AND r.number = $2
 	`, repoID, number).Scan(&d.ID, &d.RepoName, &d.Number, &d.RefKind, &d.RefName, &d.Commit, &d.Trigger, &d.Status, &d.Reason, &d.Target,
 		&d.Actor, &d.QueuedAt, &d.StartedAt, &d.FinishedAt, &d.Deployed,
-		&d.RepoID, &d.Version, &d.AllowSecrets, &d.CancelRequested)
+		&d.RepoID, &d.Version, &d.AllowSecrets, &d.CancelRequested, &variables, &pipeline)
 	if err != nil {
 		return nil, postgres.NormalizeNotFound(err)
 	}
+	instance, err := decodeVariables(variables)
+	if err != nil {
+		return nil, err
+	}
+	d.Variables = runVariables(instance, pipeline, d.Target)
 
 	rows, err := q.Query(ctx, `
 		SELECT s.id, s.index, s.name, s.type, s.status, s.exit_code, s.started_at, s.finished_at,

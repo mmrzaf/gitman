@@ -34,6 +34,8 @@ rule matches gets no secrets, the same as it gets no Docker access.
   the permission boundary. Anyone who can change and run a secret-enabled ref
   can read that repository's secrets.
 - They never appear on a command line.
+- A secret overrides a pipeline `env` key or an instance variable of the same
+  name.
 - Their values are masked in stored run output after terminal escapes are
   removed, so colour codes cannot split a value past the matcher. Encoded
   forms (base64, compression, one character per line) are not detected.

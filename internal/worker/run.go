@@ -122,7 +122,7 @@ func (e *execution) run(ctx context.Context) ci.Outcome {
 	}
 
 	rc := ci.RunContext{Repo: c.RepoName, RunNumber: c.Number, Commit: c.Commit, RefKind: c.RefKind, RefName: c.RefName, Target: c.Target}
-	env := cfg.ResolvedEnv(rc)
+	env := cfg.ResolvedEnv(rc, c.InstanceVariables)
 	env["GITMAN_SUMMARY"] = containerSummary
 
 	if cfg.Docker {

@@ -484,6 +484,9 @@ const screens = [
   ["people", "/people", "#people-title"],
   ["workers", "/workers", "#workers-title"],
   ["sessions", "/sessions", "#sessions-title"],
+  ["variables", "/variables", "#variables-title"],
+  ["variable-new", "/variables?dialog=variable-new", "#variables-title"],
+  ["variable-edit", "/variables?dialog=variable-edit&name=NPM_CONFIG_REGISTRY", "#variables-title"],
   ["operations", "/operations", "#operations-title"],
   ["changelog", "/changelog", "#changelog-title"],
   ["account", "/me", "#account-title"],
@@ -713,7 +716,7 @@ for (const scheme of ["light", "dark"]) {
     for (const [width, height, suffix] of [[1440, 900, ""], [390, 844, "-mobile"]]) {
       const { context: shotContext, page: shot } = await signedIn({ colorScheme: scheme, viewport: { width, height }, reducedMotion: "reduce" });
       for (const [name, path] of all) {
-        if (suffix && !["home", "repository", "file", "run-failed", "run-running"].includes(name)) continue;
+        if (suffix && !["home", "repository", "file", "run-failed", "run-running", "variables"].includes(name)) continue;
         await shot.goto(base + path);
         await shot.mouse.move(0, 0);
         await shot.waitForTimeout(name === "run-running" ? 1500 : 300);

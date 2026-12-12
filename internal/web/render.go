@@ -386,6 +386,8 @@ var eventDescriptions = map[string]string{
 	activity.RuleDeleted:            "removed a ref rule",
 	activity.SecretSet:              "set a secret",
 	activity.SecretDeleted:          "removed a secret",
+	activity.VariableSet:            "set an instance variable",
+	activity.VariableDeleted:        "removed an instance variable",
 	activity.PersonAdded:            "added a person",
 	activity.PersonDisabled:         "disabled a person",
 	activity.PersonEnabled:          "enabled a person",

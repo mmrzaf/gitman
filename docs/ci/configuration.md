@@ -66,7 +66,8 @@ appear in the same pipeline's `image` or `requires`.
   never pruned automatically. See [Docker deployment](../operator/docker.md#disk-use-and-images)
   for how the worker classifies and prunes images.
 - **`env`** — variables set for every step. Keys starting with `GITMAN_`
-  are rejected — that prefix is reserved for the variables below.
+  are rejected — that prefix is reserved for the variables below. A key here
+  overrides an [instance variable](#instance-variables) of the same name.
 - **`targets`** — a map of target names to ref matching and environment context. Each target matches
   either a `branch` or a `tag` pattern (`main`, `release/*`, `v*`). When a
   run's ref matches more than one target's pattern, the most specific
@@ -95,6 +96,31 @@ appear in the same pipeline's `image` or `requires`.
   the worker's host, for a container a step starts to mount
   (`docker run -v "$GITMAN_WORKSPACE_HOST:/src" ...`). `/workspace` exists
   only inside the step's own container.
+
+When the same name is set in more than one place, the later one wins:
+
+1. instance variables;
+2. the pipeline's `env`;
+3. the matched target's `env`;
+4. the repository's secrets, when the ref's rule allows them.
+
+`GITMAN_` names are Gitman's alone; none of these can set one.
+
+## Instance variables
+
+An admin can set environment variables that every pipeline on the instance
+gets: a package mirror, a registry address, a proxy. They live on the
+**Variables** page (from the account menu) and in
+`gitman admin variable list | set <name> <value> | unset <name>`. Names
+follow the rule for `env` keys; a value is at most 8 KiB on one line.
+
+A run takes the instance variables as they are when it is created, so changing
+one never changes a queued or running run; **Run again** creates a new run and
+takes the current values. The run's page lists the variables it got and marks
+those its pipeline replaced.
+
+They are not secret. Anyone who can read a run can see the values it ran with,
+and a step can print them. Put credentials in [repository secrets](secrets.md).
 
 ## Docker access
 
@@ -168,6 +194,8 @@ These are deliberately not tunable per repository:
   unit: `20m`, not `20`.
 - A worker runs one run at a time. Workers never pull images, so a run stays
   queued until a ready worker has all of them.
+- An instance has at most 128 instance variables, with the same name and value
+  rules as `env`.
 - There is no per-step timeout, no continue-on-error, and no step-level `env`.
   A step's shell script can implement a shorter timeout itself if it needs one.
 - Secrets go to every step of a run whose ref rule allows secrets. A step that

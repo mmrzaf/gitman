@@ -53,6 +53,7 @@ gitman admin rule set [--replace] [--push everyone|admins|people] [--people a,b]
                       [--run] [--docker] [--secrets] [--deploy] <repo> branch|tag <pattern>
 gitman admin rule delete <repo> branch|tag <pattern>
 gitman admin run cancel <repo> <number>
+gitman admin variable list | set <name> <value> | unset <name>
 gitman admin worker cleanup
 gitman admin worker release --confirm [--run ID] <worker-id>
 gitman admin images list [--worker ID] [--class required|built|other] [--json]
