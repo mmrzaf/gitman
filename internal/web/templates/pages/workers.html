@@ -156,6 +156,15 @@
 {{template "empty" (emptyModel "monitor" "No worker hosts yet" "Start a worker; its Docker host and images appear here within a minute." false)}}
 {{- end}}
 
+{{- if $d.Held}}
+<section class="panel" aria-labelledby="held-title">
+  <header class="panel-header"><h2 class="panel-title" id="held-title">{{template "icon" "warning"}}Deployments held by workers that stopped responding</h2></header>
+  <p class="panel-intro">A worker that comes back recovers its own runs and frees these targets. Release one only when its host and containers are gone for good: its runs fail and their deploy scripts are not run again.</p>
+  <ul class="rows">{{range $d.Held}}<li class="row held-row" id="held-{{.ID}}"><span class="row-main"><span class="row-text"><span class="mono" title="{{.ID}}">{{printf "%.8s" .ID}}</span> on {{.Hostname}} <span class="muted">· holds</span> {{range $i, $t := .Targets}}{{if $i}}, {{end}}<a href="/{{.RepoName}}/runs/{{.RunNumber}}">{{.RepoName}} {{.Target}}</a>{{end}}</span></span><span class="row-meta"><span class="muted">seen {{template "time" .Heartbeat}}</span>
+    <span class="js-only"><form method="post" action="/workers/{{.ID}}/release" data-confirm="Release the worker on {{.Hostname}}?" data-confirm-detail="Confirm its host and containers are gone. Its runs fail, their targets are freed, and no deploy script runs again." data-confirm-action="Release worker"><button type="submit" class="btn btn-sm btn-danger" aria-label="Release the worker on {{.Hostname}}">Release</button></form></span><span class="no-js-only muted">Use the CLI</span></span></li>{{end}}</ul>
+</section>
+{{- end}}
+
 {{- if $d.Unbound}}
 <section class="panel" aria-labelledby="unbound-title">
   <header class="panel-header"><h2 class="panel-title" id="unbound-title">{{template "icon" "pending"}}Workers not attached to a Docker host</h2></header>

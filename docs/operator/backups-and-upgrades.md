@@ -25,8 +25,9 @@ readiness because no worker may start one while maintenance is enabled.
 Recover pending repository operations with `admin operation recover`; if
 recovery keeps failing and the operation has no Git receipt, `admin operation
 abandon --reason TEXT <id>` releases the repository after you have inspected
-the half-finished state. For a worker whose host is gone for good, run
-`admin worker release --confirm <worker-id>` **only after confirming its
+the half-finished state. For a worker whose host is gone for good, release it
+from the **Workers** page, which lists the deployment targets it still owns, or
+run `admin worker release --confirm <worker-id>`, **only after confirming its
 containers are stopped**. For a killed worker on a host that still exists, use
 `admin worker cleanup` there with its original workspace path. Never release
 target ownership by deleting database rows.

@@ -857,7 +857,7 @@ func adminWorkerRelease(ctx context.Context, env *adminEnv, args []string) error
 	if !*confirm {
 		return fmt.Errorf("refusing without --confirm: this releases deployment targets and assumes the worker's containers are stopped")
 	}
-	released, err := env.ci.ReleaseLostWorker(ctx, pos[0], *runID)
+	released, err := env.ci.ReleaseLostWorker(ctx, pos[0], *runID, "")
 	switch {
 	case errors.Is(err, postgres.ErrNotFound):
 		if *runID != "" {

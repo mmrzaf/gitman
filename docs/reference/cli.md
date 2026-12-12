@@ -119,7 +119,9 @@ Flags go before the positional arguments.
   good. It refuses a worker that is still heartbeating, fails its running
   runs, releases their deployment targets, marks their containers removed
   and stops the worker record. Use it only after confirming the host and
-  its containers are gone; `--run ID` limits it to one run.
+  its containers are gone; `--run ID` limits it to one run. An admin can
+  release a whole worker the same way from the **Workers** page, which lists
+  the deployment targets a stopped worker still owns.
 - `admin images list` shows each Docker host's inventory with its class,
   reason, size, age, in-use/deployed state and whether it is prunable. `--json`
   emits the same structure for scripts; `--worker` selects one worker's host.
