@@ -46,6 +46,10 @@ column image_hosts.cache_attempt_at timestamp with time zone null=YES default=
 column instance.maintenance boolean null=NO default=false
 column instance.id text null=NO default=
 column instance.singleton boolean null=NO default=true
+column instance_variables.name text null=NO default=
+column instance_variables.value text null=NO default=
+column instance_variables.updated_at timestamp with time zone null=NO default=now()
+column instance_variables.updated_by text null=YES default=
 column people.id text null=NO default=
 column people.username text null=NO default=
 column people.password_hash text null=NO default=
@@ -157,6 +161,7 @@ column runs.fetch_token_hash text null=YES default=
 column runs.queued_at timestamp with time zone null=NO default=now()
 column runs.started_at timestamp with time zone null=YES default=
 column runs.finished_at timestamp with time zone null=YES default=
+column runs.instance_variables jsonb null=NO default='{}'::jsonb
 column schema_migrations.version bigint null=NO default=
 column schema_migrations.name text null=NO default=
 column schema_migrations.checksum text null=NO default=
@@ -239,6 +244,7 @@ index events idx_events_created
 index events idx_events_repo_created
 index image_hosts image_hosts_pkey
 index instance instance_pkey
+index instance_variables instance_variables_pkey
 index people people_pkey
 index people people_username_key
 index push_refusal_refs push_refusal_refs_pkey
@@ -275,6 +281,7 @@ index runs idx_runs_repo_finished
 index runs idx_runs_repo_queued
 index runs idx_runs_repo_ref
 index runs idx_runs_repo_ref_commit
+index runs idx_runs_repo_target_admitted
 index runs idx_runs_status
 index runs idx_runs_worker
 index runs runs_id_repo_id_key
