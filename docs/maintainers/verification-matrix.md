@@ -32,7 +32,7 @@ interrupted deployment while its external effects are unknown.
 
 ## Environment
 
-- Go 1.27.4, PostgreSQL 18, `pg_dump`/`pg_restore` v18, Git and Docker/Compose.
+- Go 1.27.5, PostgreSQL 18, `pg_dump`/`pg_restore` v18, Git and Docker/Compose.
 - Node.js 24; browser tests need pinned npm dependencies and Chromium.
 - `GITMAN_TEST_DATABASE_URL` must reference an isolated `_test` database.
 - All integration scripts create their own isolated databases and data folders.

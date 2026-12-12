@@ -1,7 +1,7 @@
 # Docker deployment
 
-Gitman requires Go 1.27.4 for GO-2026-6859. The image defaults to
-`golang:1.27.4-alpine`; a worker that builds with `--pull=false` needs that base
+Gitman requires Go 1.27.5 for its standard-library security patches. The image defaults to
+`golang:1.27.5-alpine`; a worker that builds with `--pull=false` needs that base
 image preloaded.
 
 The standalone Compose configuration includes PostgreSQL, web, a worker,
