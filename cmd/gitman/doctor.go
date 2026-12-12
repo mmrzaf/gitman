@@ -143,7 +143,11 @@ func checkDatabase(ctx context.Context, d *doctor, cfg *config.Config) {
 	case len(status.Pending) > 0:
 		d.warn("schema", "%d migration(s) pending; run gitman admin migrate", len(status.Pending))
 	default:
-		d.ok("schema", "all %d migration(s) applied", len(status.Applied))
+		if fingerprint, err := database.CheckSchema(connectCtx); err != nil {
+			d.fail("schema", "all %d migration(s) applied, but %v", len(status.Applied), err)
+		} else {
+			d.ok("schema", "all %d migration(s) applied; fingerprint %.12s matches", len(status.Applied), fingerprint)
+		}
 	}
 
 	workers, err := ci.NewService(database).Workers(connectCtx)

@@ -159,4 +159,7 @@ Flags go before the positional arguments.
   migration ledger; unrecognized schemas are rejected without modification.
   A binary also refuses unknown newer or modified applied migrations.
 - `gitman doctor` is read-only and safe beside a live web or worker. It
-  exits 0 with only warnings, and 1 if any check fails.
+  exits 0 with only warnings, and 1 if any check fails. Its schema check
+  compares the live tables, columns, indexes and constraints with what this
+  version's migrations produce, so a change made by hand fails it even when
+  every migration is recorded as applied.

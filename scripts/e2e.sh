@@ -10,6 +10,9 @@ steps() { docker ps -q --filter "label=gitman.instance=$INSTANCE"; }
 
 step "admin, repository, write token"
 bootstrap_admin
+# The schema the built binary migrated is the one it was built to expect.
+doctor=$("$BIN" doctor 2>&1 || true)
+grep -q '^ok    schema: .*fingerprint .* matches' <<<"$doctor" || { echo "$doctor"; fail "doctor does not accept the schema the binary migrated"; }
 "$BIN" admin repo create --description "End-to-end" demo
 TOKEN=$("$BIN" admin token create --write --repos demo darius laptop | awk '/^Token:/ {print $2}')
 [ -n "$TOKEN" ] || fail "no token"

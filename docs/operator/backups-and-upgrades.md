@@ -47,6 +47,10 @@ required for the Compose database; a Debian bookworm `postgresql-client`
 repository archive and manifest step on the host that runs Gitman, or install the
 matching client there.
 
+The manifest also records the database schema's fingerprint. A schema changed
+outside Gitman is still backed up and restored, with a warning each time;
+`gitman doctor` fails until the change is undone.
+
 Keep `GITMAN_SECRET_KEY` in a separate protected store. The manifest records only
 its SHA-256 fingerprint. Losing the key loses the encrypted repository secrets.
 The snapshot contains credential hashes, secret ciphertext, source and logs;

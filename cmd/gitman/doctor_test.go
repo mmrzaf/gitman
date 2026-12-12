@@ -59,10 +59,33 @@ func TestDoctorHealthyInstallation(t *testing.T) {
 	if err := doctorTo(context.Background(), &out); err != nil {
 		t.Fatalf("doctor on a healthy installation = %v\n%s", err, out.String())
 	}
-	for _, want := range []string{"ok    config:", "ok    data dir:", "ok    database:", "ok    schema:", "ok    run sockets:", "ok    secrets:"} {
+	for _, want := range []string{"ok    config:", "ok    data dir:", "ok    database:", "ok    schema:", "fingerprint", "ok    run sockets:", "ok    secrets:"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("output does not contain %q:\n%s", want, out.String())
 		}
+	}
+}
+
+// TestDoctorFindsASchemaChangedByHand: the ledger records every migration,
+// but a constraint was dropped outside Gitman.
+func TestDoctorFindsASchemaChangedByHand(t *testing.T) {
+	dsn := doctorDatabase(t)
+	database, err := postgres.Connect(t.Context(), dsn, postgres.Options{MaxConns: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = database.Pool.Exec(t.Context(), `ALTER TABLE runs DROP CONSTRAINT runs_running_on_a_worker`)
+	database.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(config.EnvDatabaseURL, dsn)
+	t.Setenv(config.EnvDataDir, t.TempDir())
+
+	var out bytes.Buffer
+	_ = doctorTo(t.Context(), &out)
+	if !strings.Contains(out.String(), "fail  schema: all ") || !strings.Contains(out.String(), "changed outside Gitman") {
+		t.Fatalf("doctor did not report the dropped constraint:\n%s", out.String())
 	}
 }
 

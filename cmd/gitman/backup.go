@@ -28,12 +28,16 @@ import (
 )
 
 type backupManifest struct {
-	Format     int               `json:"format"`
-	Version    string            `json:"gitman_version"`
-	InstanceID string            `json:"instance_id"`
-	CreatedAt  time.Time         `json:"created_at"`
-	KeySHA256  string            `json:"secret_key_sha256,omitempty"`
-	Files      map[string]string `json:"sha256"`
+	Format     int       `json:"format"`
+	Version    string    `json:"gitman_version"`
+	InstanceID string    `json:"instance_id"`
+	CreatedAt  time.Time `json:"created_at"`
+	KeySHA256  string    `json:"secret_key_sha256,omitempty"`
+	// SchemaSHA256 is the schema fingerprint of the database dumped. A
+	// backup of a schema changed outside Gitman says so; restore checks
+	// the restored and migrated schema against the binary's own.
+	SchemaSHA256 string            `json:"schema_sha256,omitempty"`
+	Files        map[string]string `json:"sha256"`
 }
 
 func keyFingerprint(key string) (string, error) {
@@ -227,6 +231,15 @@ func adminBackup(ctx context.Context, env *adminEnv, args []string) error {
 	m.KeySHA256, err = keyFingerprint(env.cfg.SecretKey)
 	if err != nil {
 		return err
+	}
+	// A drifted schema is still worth backing up; the manifest records it
+	// and the operator is told.
+	m.SchemaSHA256, err = env.db.CheckSchema(ctx)
+	if m.SchemaSHA256 == "" {
+		return err
+	}
+	if err != nil {
+		fmt.Fprintf(env.out, "Warning: %v. The backup records it.\n", err)
 	}
 	dump := filepath.Join(dest, "database.dump")
 	if err := databaseTool(ctx, "pg_dump", env.cfg.DatabaseURL, "--format=custom", "--no-owner", "--file="+dump); err != nil {
@@ -435,6 +448,12 @@ func runRestore(args []string) error {
 	}
 	if instance != m.InstanceID {
 		return errors.New("restored instance does not match manifest")
+	}
+	// A drifted schema is restored as it was backed up: refusing here would
+	// leave an instance with no database at all. doctor keeps failing until
+	// the drift is undone.
+	if _, err := db.CheckSchema(ctx); err != nil {
+		fmt.Fprintf(os.Stdout, "Warning: restored database: %v. gitman doctor reports it until it is undone.\n", err)
 	}
 	if err := db.BackupReady(ctx); err != nil {
 		return err
