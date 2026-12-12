@@ -276,45 +276,43 @@ func selectLatestRunPerCommit(ctx context.Context, q postgres.Querier, repoID st
 // selectLiveDeployments returns the latest deployment for every
 // repository and target, or, with repoID, for one repository's targets.
 func selectLiveDeployments(ctx context.Context, q postgres.Querier, repoID string) ([]Deployment, error) {
-	rows, err := q.Query(ctx, `
-		SELECT DISTINCT ON (d.repo_id, d.target)
-		       d.repo_id, d.target, d.version, d.commit_hash, d.source_kind, d.source_name,
-		       COALESCE(r.number, 0), COALESCE(p.username, ''), d.created_at
-		FROM deployments d
-		LEFT JOIN runs r ON r.id = d.run_id
-		LEFT JOIN people p ON p.id = d.person_id
-		WHERE d.repo_id = $1
-		ORDER BY d.repo_id, d.target, d.created_at DESC, d.id DESC
-	`, repoID)
-	if err != nil {
-		return nil, fmt.Errorf("list live deployments: %w", err)
-	}
-	defer rows.Close()
-	var result []Deployment
-	for rows.Next() {
-		var d Deployment
-		if err := rows.Scan(&d.RepoID, &d.Target, &d.Version, &d.Commit, &d.SourceKind, &d.SourceName, &d.RunNumber, &d.Person, &d.At); err != nil {
-			return nil, fmt.Errorf("scan deployment: %w", err)
-		}
-		result = append(result, d)
-	}
-	return result, rows.Err()
+	return queryLiveDeployments(ctx, q, `d.repo_id = $1`, repoID)
 }
 
 // selectLiveDeploymentsForRepos is selectLiveDeployments, restricted to
 // repoIDs — the instance-wide board for someone who cannot necessarily
 // see every repository.
 func selectLiveDeploymentsForRepos(ctx context.Context, q postgres.Querier, repoIDs []string) ([]Deployment, error) {
+	return queryLiveDeployments(ctx, q, `d.repo_id = ANY($1)`, repoIDs)
+}
+
+// queryLiveDeployments lists the latest deployment of each target of the
+// repositories where selects, with the ref each target follows now: that
+// of the latest run that resolved to it and was admitted. A run refused at
+// creation, such as a manual run of a ref no rule lets deploy, never
+// started and does not count. A target with no such run follows the ref
+// its deployment came from.
+func queryLiveDeployments(ctx context.Context, q postgres.Querier, where string, arg any) ([]Deployment, error) {
 	rows, err := q.Query(ctx, `
-		SELECT DISTINCT ON (d.repo_id, d.target)
-		       d.repo_id, d.target, d.version, d.commit_hash, d.source_kind, d.source_name,
-		       COALESCE(r.number, 0), COALESCE(p.username, ''), d.created_at
-		FROM deployments d
-		LEFT JOIN runs r ON r.id = d.run_id
-		LEFT JOIN people p ON p.id = d.person_id
-		WHERE d.repo_id = ANY($1)
-		ORDER BY d.repo_id, d.target, d.created_at DESC, d.id DESC
-	`, repoIDs)
+		SELECT live.*, COALESCE(f.ref_kind, live.source_kind), COALESCE(f.ref_name, live.source_name)
+		FROM (
+			SELECT DISTINCT ON (d.repo_id, d.target)
+			       d.repo_id, d.target, d.version, d.commit_hash, d.source_kind, d.source_name,
+			       COALESCE(r.number, 0) AS number, COALESCE(p.username, '') AS person, d.created_at
+			FROM deployments d
+			LEFT JOIN runs r ON r.id = d.run_id
+			LEFT JOIN people p ON p.id = d.person_id
+			WHERE `+where+`
+			ORDER BY d.repo_id, d.target, d.created_at DESC, d.id DESC
+		) live
+		LEFT JOIN LATERAL (
+			SELECT runs.ref_kind, runs.ref_name FROM runs
+			WHERE runs.repo_id = live.repo_id AND runs.target = live.target AND runs.started_at IS NOT NULL
+			ORDER BY runs.queued_at DESC, runs.number DESC
+			LIMIT 1
+		) f ON true
+		ORDER BY live.repo_id, live.target
+	`, arg)
 	if err != nil {
 		return nil, fmt.Errorf("list live deployments: %w", err)
 	}
@@ -322,7 +320,8 @@ func selectLiveDeploymentsForRepos(ctx context.Context, q postgres.Querier, repo
 	var result []Deployment
 	for rows.Next() {
 		var d Deployment
-		if err := rows.Scan(&d.RepoID, &d.Target, &d.Version, &d.Commit, &d.SourceKind, &d.SourceName, &d.RunNumber, &d.Person, &d.At); err != nil {
+		if err := rows.Scan(&d.RepoID, &d.Target, &d.Version, &d.Commit, &d.SourceKind, &d.SourceName, &d.RunNumber, &d.Person, &d.At,
+			&d.FollowsKind, &d.FollowsName); err != nil {
 			return nil, fmt.Errorf("scan deployment: %w", err)
 		}
 		result = append(result, d)

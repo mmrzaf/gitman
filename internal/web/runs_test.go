@@ -321,3 +321,12 @@ func TestRunPageListsTheInstanceVariablesTheRunGot(t *testing.T) {
 		t.Fatal("the run page shows a variable set after the run was created")
 	}
 }
+
+func TestRunsTableShowsEachRunsCommitSubject(t *testing.T) {
+	database, store, b := setupWithStore(t)
+	signIn(t, database, b, "darius", false)
+	repo := seedFilesRepo(t, database, store, b)
+	runningRun(t, b, database, repo, store, ci.NewService(database))
+	resp, body := b.do(http.MethodGet, "/waiotech/runs", nil, nil)
+	expect(t, resp, body, http.StatusOK, `<span class="run-subject" title="Add pipeline">Add pipeline</span>`)
+}

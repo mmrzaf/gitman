@@ -32,9 +32,11 @@ type Refusal struct {
 }
 
 // RepoEntry is one line of a repository's own feed: a ref changing
-// (KindPush), a push that was refused (KindRefusal), a run that finished
-// (KindRun), a version shipped (KindDeployment), or a change to its
-// settings (KindEvent). Only the fields for its Kind are set.
+// (KindPush) with the run it started and what that run shipped, a push
+// that was refused (KindRefusal), a run no ref change accounts for that
+// finished (KindRun), a version such a run shipped (KindDeployment), or a
+// change to its settings (KindEvent). Only the fields for its Kind are
+// set.
 type RepoEntry struct {
 	Kind  Kind
 	At    time.Time
@@ -48,9 +50,12 @@ type RepoEntry struct {
 	OldCommit string
 	NewCommit string
 	// RunNumber and RunStatus name the run this update started, if it did,
-	// or are the run that finished.
+	// or are the run that finished. For an update, RunTarget is that run's
+	// target context and Deployed whether it recorded a deployment to it.
 	RunNumber int64
 	RunStatus string
+	RunTarget string
+	Deployed  bool
 
 	// Count is how many refs this line is about: one, unless a push made so
 	// many of the same change that they are one line. Names are the first

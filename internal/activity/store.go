@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strconv"
 	"time"
 
 	"github.com/mmrzaf/gitman/internal/git"
@@ -120,10 +121,15 @@ func recentPushes(ctx context.Context, q postgres.Querier, f filter) ([]Entry, e
 		return nil, fmt.Errorf("list push updates: %w", err)
 	}
 
+	runsByPush, err := pushRuns(ctx, q, ids)
+	if err != nil {
+		return nil, err
+	}
+
 	entries := make([]Entry, 0, len(pushRows))
 	for _, pr := range pushRows {
 		updates := byPush[pr.id]
-		e := Entry{Kind: KindPush, RepoName: pr.repoName, At: pr.at, Actor: pr.actor, UpdateCount: len(updates)}
+		e := Entry{Kind: KindPush, RepoName: pr.repoName, At: pr.at, Actor: pr.actor, UpdateCount: len(updates), Runs: runsByPush[pr.id]}
 		if len(updates) == 1 {
 			u := updates[0]
 			e.RefKind, e.RefName = git.Kind(u.kind), u.name
@@ -135,6 +141,32 @@ func recentPushes(ctx context.Context, q postgres.Querier, f filter) ([]Entry, e
 	return entries, nil
 }
 
+// pushRuns lists the runs each of the pushes started, with whether each
+// recorded a deployment, in one query.
+func pushRuns(ctx context.Context, q postgres.Querier, pushIDs []string) (map[string][]PushRun, error) {
+	rows, err := q.Query(ctx, `
+		SELECT r.push_id, r.number, r.status, r.target, EXISTS (SELECT 1 FROM deployments d WHERE d.run_id = r.id)
+		FROM runs r WHERE r.push_id = ANY($1)
+		ORDER BY r.push_id, r.number
+	`, pushIDs)
+	if err != nil {
+		return nil, fmt.Errorf("list the runs pushes started: %w", err)
+	}
+	defer rows.Close()
+	byPush := map[string][]PushRun{}
+	for rows.Next() {
+		var pushID string
+		var run PushRun
+		if err := rows.Scan(&pushID, &run.Number, &run.Status, &run.Target, &run.Deployed); err != nil {
+			return nil, fmt.Errorf("scan a push's run: %w", err)
+		}
+		byPush[pushID] = append(byPush[pushID], run)
+	}
+	return byPush, rows.Err()
+}
+
+// recentRuns lists finished runs no push started; a push's runs are on its
+// own line.
 func recentRuns(ctx context.Context, q postgres.Querier, f filter) ([]Entry, error) {
 	clause, args := f.clause("r.repo_id")
 	rows, err := q.Query(ctx, `
@@ -142,7 +174,7 @@ func recentRuns(ctx context.Context, q postgres.Querier, f filter) ([]Entry, err
 		FROM runs r
 		JOIN repos ON repos.id = r.repo_id
 		LEFT JOIN people p ON p.id = r.triggered_by
-		WHERE r.finished_at IS NOT NULL`+clause+`
+		WHERE r.finished_at IS NOT NULL AND r.push_id IS NULL`+clause+`
 		ORDER BY r.finished_at DESC
 		LIMIT $1
 	`, args...)
@@ -161,6 +193,8 @@ func recentRuns(ctx context.Context, q postgres.Querier, f filter) ([]Entry, err
 	return entries, rows.Err()
 }
 
+// recentDeployments lists deployments whose run no push started; a push's
+// deployments are on its own line. One whose run was pruned is listed.
 func recentDeployments(ctx context.Context, q postgres.Querier, f filter) ([]Entry, error) {
 	clause, args := f.clause("d.repo_id")
 	rows, err := q.Query(ctx, `
@@ -168,7 +202,8 @@ func recentDeployments(ctx context.Context, q postgres.Querier, f filter) ([]Ent
 		FROM deployments d
 		JOIN repos ON repos.id = d.repo_id
 		LEFT JOIN people p ON p.id = d.person_id
-		WHERE true`+clause+`
+		LEFT JOIN runs r ON r.id = d.run_id
+		WHERE r.push_id IS NULL`+clause+`
 		ORDER BY d.created_at DESC
 		LIMIT $1
 	`, args...)
@@ -243,13 +278,14 @@ func repoRefChanges(ctx context.Context, q postgres.Querier, repoID string, limi
 		)
 		SELECT * FROM (SELECT c.id, c.created_at, c.actor, c.kind, c.name, c.old_commit, c.new_commit,
 		       c.is_create, c.is_delete, c.is_force, COALESCE(r.number, 0), COALESCE(r.status, ''),
+		       COALESCE(r.target, ''), r.id IS NOT NULL AND EXISTS (SELECT 1 FROM deployments d WHERE d.run_id = r.id),
 		       1 AS total, ARRAY[]::text[] AS names
 		FROM changes c
 		LEFT JOIN runs r ON r.push_id = c.push_id AND r.ref_kind = c.kind AND r.ref_name = c.name
 		WHERE c.n < $3
 		UNION ALL
 		SELECT min(c.id), c.created_at, c.actor, c.kind, '', '', '',
-		       c.is_create, c.is_delete, c.is_force, 0, '',
+		       c.is_create, c.is_delete, c.is_force, 0, '', '', false,
 		       count(*)::int, array_agg(c.name)
 		FROM changes c
 		WHERE c.n >= $3
@@ -268,7 +304,7 @@ func repoRefChanges(ctx context.Context, q postgres.Querier, repoID string, limi
 		var kind string
 		var isCreate, isDelete, isForce bool
 		if err := rows.Scan(&e.id, &e.At, &e.Actor, &kind, &e.RefName, &e.OldCommit, &e.NewCommit,
-			&isCreate, &isDelete, &isForce, &e.RunNumber, &e.RunStatus, &e.Count, &e.Names); err != nil {
+			&isCreate, &isDelete, &isForce, &e.RunNumber, &e.RunStatus, &e.RunTarget, &e.Deployed, &e.Count, &e.Names); err != nil {
 			return nil, fmt.Errorf("scan ref change: %w", err)
 		}
 		e.RefKind = git.Kind(kind)
@@ -401,13 +437,25 @@ func repoRefusals(ctx context.Context, q postgres.Querier, repoID string, limit 
 	return entries, nil
 }
 
-// repoRuns lists a repository's finished runs newest first.
+// onItsUpdate is true of a run whose ref change has a line of its own in
+// the repository's feed, which shows the run: one a push started for a ref
+// that push did not change in bulk (see repoRefChanges).
+var onItsUpdate = `EXISTS (
+	SELECT 1 FROM push_updates u
+	WHERE u.push_id = r.push_id AND u.kind = r.ref_kind AND u.name = r.ref_name
+	  AND (SELECT count(*) FROM push_updates v
+	       WHERE v.push_id = u.push_id AND v.kind = u.kind AND v.is_create = u.is_create
+	         AND v.is_delete = u.is_delete AND v.is_force = u.is_force) < ` + strconv.Itoa(bulkUpdates) + `)`
+
+// repoRuns lists a repository's finished runs newest first, except those
+// shown on the line of the ref change that started them.
 func repoRuns(ctx context.Context, q postgres.Querier, repoID string, limit int, cursor *feedCursor) ([]RepoEntry, error) {
 	rows, err := q.Query(ctx, `
 		SELECT r.id, r.finished_at, COALESCE(p.username, ''), r.number, r.status, r.ref_kind, r.ref_name
 		FROM runs r
 		LEFT JOIN people p ON p.id = r.triggered_by
-		WHERE r.repo_id = $1 AND r.finished_at IS NOT NULL AND ($3::timestamptz IS NULL OR (r.finished_at,'run'::text,r.id)<($3,$4::text,$5::text))
+		WHERE r.repo_id = $1 AND r.finished_at IS NOT NULL AND NOT `+onItsUpdate+`
+		  AND ($3::timestamptz IS NULL OR (r.finished_at,'run'::text,r.id)<($3,$4::text,$5::text))
 		ORDER BY r.finished_at DESC, r.id DESC
 		LIMIT $2
 	`, append([]any{repoID, limit}, cursorArgs(cursor)...)...)
@@ -429,14 +477,15 @@ func repoRuns(ctx context.Context, q postgres.Querier, repoID string, limit int,
 }
 
 // repoDeployments lists what has been shipped from a repository, newest
-// first.
+// first, except what a run shown on its ref change's line shipped.
 func repoDeployments(ctx context.Context, q postgres.Querier, repoID string, limit int, cursor *feedCursor) ([]RepoEntry, error) {
 	rows, err := q.Query(ctx, `
 		SELECT d.id, d.created_at, COALESCE(p.username, ''), d.target, d.version, d.commit_hash, COALESCE(r.number, 0)
 		FROM deployments d
 		LEFT JOIN people p ON p.id = d.person_id
 		LEFT JOIN runs r ON r.id = d.run_id
-		WHERE d.repo_id = $1 AND ($3::timestamptz IS NULL OR (d.created_at,'deployment'::text,d.id)<($3,$4::text,$5::text))
+		WHERE d.repo_id = $1 AND (r.id IS NULL OR NOT `+onItsUpdate+`)
+		  AND ($3::timestamptz IS NULL OR (d.created_at,'deployment'::text,d.id)<($3,$4::text,$5::text))
 		ORDER BY d.created_at DESC, d.id DESC
 		LIMIT $2
 	`, append([]any{repoID, limit}, cursorArgs(cursor)...)...)

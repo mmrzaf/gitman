@@ -65,6 +65,27 @@ func repoFeedModel(entries []activity.RepoEntry, repository *repo.Repo) repoFeed
 	return repoFeedView{Entries: entries, Repo: repository}
 }
 
+// feedRunsView is the runs on one line of a feed, with what they shipped.
+type feedRunsView struct {
+	RepoName string
+	Runs     []activity.PushRun
+}
+
+// feedRunsModel is the runs a push started, for its line of Home's feed.
+func feedRunsModel(repoName string, runs []activity.PushRun) feedRunsView {
+	return feedRunsView{RepoName: repoName, Runs: runs}
+}
+
+// refChangeRunsModel is the run a ref change started, if it did, for its
+// line of a repository's feed.
+func refChangeRunsModel(repoName string, e activity.RepoEntry) feedRunsView {
+	view := feedRunsView{RepoName: repoName}
+	if e.RunNumber != 0 {
+		view.Runs = []activity.PushRun{{Number: e.RunNumber, Status: e.RunStatus, Target: e.RunTarget, Deployed: e.Deployed}}
+	}
+	return view
+}
+
 type commitTableView struct {
 	Rows []commitRow
 	Repo *repo.Repo

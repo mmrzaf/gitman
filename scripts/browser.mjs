@@ -716,7 +716,7 @@ for (const scheme of ["light", "dark"]) {
     for (const [width, height, suffix] of [[1440, 900, ""], [390, 844, "-mobile"]]) {
       const { context: shotContext, page: shot } = await signedIn({ colorScheme: scheme, viewport: { width, height }, reducedMotion: "reduce" });
       for (const [name, path] of all) {
-        if (suffix && !["home", "repository", "file", "run-failed", "run-running", "variables"].includes(name)) continue;
+        if (suffix && !["home", "repository", "activity", "runs", "file", "run-failed", "run-running", "variables"].includes(name)) continue;
         await shot.goto(base + path);
         await shot.mouse.move(0, 0);
         await shot.waitForTimeout(name === "run-running" ? 1500 : 300);

@@ -102,6 +102,9 @@ type runsPage struct {
 	// More is the run number the "Older" link continues from, or 0 when
 	// this is the last page.
 	More int64
+	// Subjects are the runs' commit subjects by hash; a commit the
+	// repository no longer has is left out.
+	Subjects map[string]string
 }
 
 // anyDeployed and anyRan report whether any run of a list shipped to a target,
@@ -141,8 +144,39 @@ func (a *App) runs(w http.ResponseWriter, r *http.Request) error {
 	if len(runs) == runsPageSize {
 		page.More = runs[len(runs)-1].Number
 	}
+	if page.Subjects, err = a.commitSubjects(r.Context(), repo, runs); err != nil {
+		return err
+	}
 	a.render(w, r, http.StatusOK, "runs", repo.Name+" runs", page)
 	return nil
+}
+
+// commitSubjects reads the subject of each run's commit. A commit that is
+// gone, such as one a force-push left behind and maintenance removed, has
+// none; the run still lists its hash.
+func (a *App) commitSubjects(ctx context.Context, repo *reposvc.Repo, runs []ci.Summary) (map[string]string, error) {
+	subjects := map[string]string{}
+	if len(runs) == 0 {
+		return subjects, nil
+	}
+	gitRepo, err := a.repos.Open(repo)
+	if err != nil {
+		return nil, err
+	}
+	for _, run := range runs {
+		if _, seen := subjects[run.Commit]; seen {
+			continue
+		}
+		commit, err := gitRepo.Commit(ctx, run.Commit)
+		switch {
+		case errors.Is(err, git.ErrNotFound):
+			continue
+		case err != nil:
+			return nil, err
+		}
+		subjects[run.Commit] = commit.Subject
+	}
+	return subjects, nil
 }
 
 // runByNumber resolves the {repo} and {n} path values.

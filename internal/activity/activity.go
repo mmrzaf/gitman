@@ -123,13 +123,16 @@ type Entry struct {
 	NewCommit   string
 	IsCreate    bool
 	IsDelete    bool
+	// Runs are the runs the push started, oldest first: what became of
+	// it is on the push's own line, not on lines of its own.
+	Runs []PushRun
 
-	// run
+	// run: one not started by a push, such as a manual one
 	RunNumber int64
 	Status    string
 	Trigger   string
 
-	// deployment
+	// deployment: one whose run no push started
 	Target  string
 	Version string
 	Commit  string
@@ -137,6 +140,16 @@ type Entry struct {
 	// event
 	Action string
 	Detail string
+}
+
+// PushRun is a run a push started, as its push's line shows it.
+type PushRun struct {
+	Number int64
+	Status string
+	// Target is the run's target context, and Deployed whether its deploy
+	// step recorded a deployment to it.
+	Target   string
+	Deployed bool
 }
 
 // fetchLimit is how many rows are fetched from each source before

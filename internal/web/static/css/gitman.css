@@ -738,6 +738,8 @@ a.ref:hover { text-decoration: none; background: var(--accent-border); color: va
 .table .ref { max-width: 36ch; }
 .feed .ref { max-width: min(36ch, 100%); }
 .run-ref { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.run-commit { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.run-commit > .run-subject { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .run-ref:hover { text-decoration: none; }
 .run-ref:hover > span:last-child { text-decoration: underline; }
 
@@ -1244,13 +1246,31 @@ time { white-space: nowrap; }
 .feed-reason { color: var(--muted); }
 .feed-reason::before { content: " · "; }
 .feed-time { color: var(--muted); font-size: var(--text-xs); }
+/* A push's runs and what they shipped never shrink: the ref and commit give
+   way first. */
+.feed-item:has(> .feed-runs) { grid-template-columns: 20px minmax(0, 1fr) auto auto; }
+.feed-runs { display: inline-flex; align-items: center; gap: var(--sp-2); white-space: nowrap; font-size: var(--text-xs); }
+.feed-ship { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
 .feed-repo { font-weight: var(--weight-bold); color: var(--text); }
+/* A push line: what follows the ref shrinks first, then the ref's name.
+   A flex row drops the spaces between its parts, so margins stand in for
+   them; where the line wraps instead, the spaces are back and the margins go. */
+.feed-push { display: flex; align-items: center; }
+.feed-push > * { flex: none; }
+.feed-push > * + * { margin-inline-start: 0.35em; }
+.feed-push > .ref { flex: 0 1 auto; min-width: 4.5em; }
+/* The rest starts from nothing and takes only the room left over, so the
+   ref never gives up even a fraction of a pixel while the rest has any. */
+.feed-push > .feed-rest { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 /* The dedicated Activity page is a readable history, not a sidebar ticker.
    Never cut the substance of an event merely to preserve a 40px row. */
 .page-activity .feed-item { height: auto; min-height: 48px; align-items: start; padding-block: var(--sp-3); }
 .page-activity .feed-item > .icon, .page-activity .feed-item > .status-icon { margin-top: 2px; }
 .page-activity .feed-text { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.page-activity .feed-push, .page-activity .feed-rest { display: block; overflow: visible; }
+.page-activity .feed-push > * { display: inline; margin: 0; }
+.page-activity .feed-push > .ref { display: inline-flex; }
 .page-activity .feed-text:focus-within { overflow: visible; }
 .page-activity .feed-time { white-space: nowrap; padding-top: 2px; }
 
@@ -1752,7 +1772,15 @@ h1.path { font-size: var(--text-xl); letter-spacing: -0.01em; }
 /* A compact desktop toolbar expands on touch screens. */
 @media (pointer: coarse), (max-width: 640px) {
   .feed { --feed-row-h: 44px; }
+  /* A line that wraps grows its row instead of running into the next. */
+  .feed-item { height: auto; min-height: var(--feed-row-h); align-items: start; padding-block: var(--sp-2); }
+  .feed-item > .icon, .feed-item > .status-icon { margin-top: 2px; }
   .feed-text { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+  .feed-push, .feed-rest { display: block; overflow: visible; }
+  .feed-push > * { display: inline; margin: 0; }
+  .feed-push > .ref { display: inline-flex; }
+  .feed-item:has(> .feed-runs) { grid-template-columns: 20px minmax(0, 1fr) auto; }
+  .feed-item > .feed-runs { grid-column: 2; grid-row: 2; }
   :root { --control-h: 44px; --control-h-sm: 44px; }
   .table { --table-row-h: 64px; }
   .table.tree { --table-row-h: 44px; }
@@ -1776,6 +1804,8 @@ h1.path { font-size: var(--text-xl); letter-spacing: -0.01em; }
   .table-cards .table-cell > .cluster, .table-cards .cell-actions { flex-wrap: wrap; }
   .table-cards .cell-stack > * { white-space: normal; overflow-wrap: anywhere; }
   .table-cards .ref { max-width: 100%; }
+  .table-cards .run-commit { flex-wrap: wrap; }
+  .table-cards .run-commit > .run-subject { white-space: normal; overflow-wrap: anywhere; }
   .table-cards .chip { height: auto; min-height: 22px; white-space: normal; overflow-wrap: anywhere; }
   .table-cards td[colspan] { grid-column: 1 / -1; }
   .table-cards .cell-shrink { width: auto; white-space: normal; }

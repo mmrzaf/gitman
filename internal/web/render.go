@@ -46,7 +46,7 @@ func loadViews(assets *assets) (*views, error) {
 		"refModel": refModel, "refKind": func(s string) git.Kind { return git.Kind(s) },
 		"commitModel": commitModel, "emptyModel": emptyModel, "firstPushModel": firstPushModel,
 		"revealModel": revealModel, "copyFieldModel": copyFieldModel, "feedModel": feedModel,
-		"repoFeedModel": repoFeedModel, "commitTableModel": commitTableModel, "diffModel": diffModel,
+		"repoFeedModel": repoFeedModel, "feedRunsModel": feedRunsModel, "refChangeRunsModel": refChangeRunsModel, "commitTableModel": commitTableModel, "diffModel": diffModel,
 		"refsModel": refsModel, "refFieldModel": refFieldModel, "ruleFormModel": ruleFormModel,
 		"eventText":   eventText,
 		"actorLabel":  actorLabel,
