@@ -5,6 +5,15 @@ Each release's section is also its GitHub release notes.
 
 ## Unreleased
 
+## [1.2.0] - 2026-12-13
+
+Gitman 1.2.0 gives each run its own Docker socket, so containers a build starts
+are capped and cleaned up with the run, and adds instance variables every
+pipeline gets. The activity feeds put a push, its run and its deployment on one
+line, deployments are compared with the ref their target follows now, and
+`gitman doctor` checks the live schema against what the migrations produce. It
+is built with Go 1.27.5 for its standard-library security fixes.
+
 ### Added
 
 - Instance variables: environment variables an admin sets once for every
