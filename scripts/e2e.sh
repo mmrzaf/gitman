@@ -10,6 +10,9 @@ steps() { docker ps -q --filter "label=gitman.instance=$INSTANCE"; }
 
 step "admin, repository, write token"
 bootstrap_admin
+# A built binary hashes passwords at full cost; only test binaries use less.
+hash=$(psql -d "$DATABASE" -tAc "SELECT password_hash FROM people WHERE username = 'darius'")
+[[ "$hash" == '$2a$12$'* ]] || fail "password hashed below cost 12: ${hash:0:7}"
 # The schema the built binary migrated is the one it was built to expect.
 doctor=$("$BIN" doctor 2>&1 || true)
 grep -q '^ok    schema: .*fingerprint .* matches' <<<"$doctor" || { echo "$doctor"; fail "doctor does not accept the schema the binary migrated"; }
