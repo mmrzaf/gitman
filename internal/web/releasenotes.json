@@ -1,6 +1,19 @@
 {
   "releases": [
     {
+      "version": "1.2.0",
+      "releasedOn": "2026-12-13",
+      "items": [
+        "Containers a build step starts through Docker are capped to the step's limits and removed when the run ends, even after a worker crash; deploy steps keep the real socket.",
+        "Instance variables: set environment variables once, on the Variables page, for every pipeline. A run keeps the values it was created with and lists them.",
+        "A push, its run and its deployment share one line in the activity feeds, and Home's push lines lead with the branch or tag.",
+        "Deployments are compared with the ref their target follows now, and the Runs table shows each commit's subject.",
+        "The Workers page lists deployments held by a worker that stopped responding and lets an admin release it.",
+        "gitman doctor finds a database schema changed by hand, and the worker stops taking work when the host runs low on memory.",
+        "Built with Go 1.27.5 for its standard-library security fixes."
+      ]
+    },
+    {
       "version": "1.1.1",
       "releasedOn": "2026-11-24",
       "items": [

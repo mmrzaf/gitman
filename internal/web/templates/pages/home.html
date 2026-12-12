@@ -122,7 +122,7 @@
                 <td data-label="Target"><div class="table-cell">{{.Target}}</div></td>
                 <td data-label="Deployment commit" class="cell-shrink"><div class="table-cell">{{if ownVersion .Live.Version .Live.Commit}}<span class="version">{{.Live.Version}}</span> {{end}}{{template "commit" (commitModel .Repo .Live.Commit)}}</div></td>
                 <td data-label="Deployed" class="cell-muted"><div class="table-cell">{{template "time" .Live.At}}{{if .Live.Person}} by {{.Live.Person}}{{end}}{{if .Live.RunNumber}} <a href="/{{.Repo}}/runs/{{.Live.RunNumber}}">#{{.Live.RunNumber}}</a>{{end}}</div></td>
-                <td data-label="Comparison" class="cell-shrink"><div class="table-cell">{{if .SinceURL}}<a href="{{.SinceURL}}">{{.Comparison.Label}}</a>{{else}}<span class="muted">{{.Comparison.Label}}</span>{{end}}{{if .Live.SourceName}} <span class="muted">vs {{.Live.SourceKind}} {{.Live.SourceName}}</span>{{end}}</div></td>
+                <td data-label="Comparison" class="cell-shrink"><div class="table-cell">{{if .SinceURL}}<a href="{{.SinceURL}}">{{.Comparison.Label}}</a>{{else}}<span class="muted">{{.Comparison.Label}}</span>{{end}}{{if .Live.FollowsName}} <span class="muted">vs {{.Live.FollowsKind}} {{.Live.FollowsName}}</span>{{end}}</div></td>
               </tr>
             {{- end}}
             </tbody>

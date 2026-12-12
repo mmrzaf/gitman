@@ -10,6 +10,12 @@ steps() { docker ps -q --filter "label=gitman.instance=$INSTANCE"; }
 
 step "admin, repository, write token"
 bootstrap_admin
+# A built binary hashes passwords at full cost; only test binaries use less.
+hash=$(psql -d "$DATABASE" -tAc "SELECT password_hash FROM people WHERE username = 'darius'")
+[[ "$hash" == '$2a$12$'* ]] || fail "password hashed below cost 12: ${hash:0:7}"
+# The schema the built binary migrated is the one it was built to expect.
+doctor=$("$BIN" doctor 2>&1 || true)
+grep -q '^ok    schema: .*fingerprint .* matches' <<<"$doctor" || { echo "$doctor"; fail "doctor does not accept the schema the binary migrated"; }
 "$BIN" admin repo create --description "End-to-end" demo
 TOKEN=$("$BIN" admin token create --write --repos demo darius laptop | awk '/^Token:/ {print $2}')
 [ -n "$TOKEN" ] || fail "no token"
@@ -59,15 +65,15 @@ grep -q "run #1 queued for branch main, target context staging" "$RUN/push-main.
 step "watch run #1 pass and ship"
 for i in $(seq 1 120); do
   page=$(curl -s -b "$JAR" "$BASE/demo/runs/1")
-  echo "$page" | grep -q 'status-lg is-passed' && ! echo "$page" | grep -q 'data-live-events' && break
+  grep -q 'status-lg is-passed' <<<"$page" && ! grep -q 'data-live-events' <<<"$page" && break
   sleep 1
 done
-echo "$page" | grep -q 'status-lg is-passed' || { echo "$page" | sed -n '/run-header/,/run-actions/p'; fail "run #1 did not pass"; }
+grep -q 'status-lg is-passed' <<<"$page" || { echo "$page" | sed -n '/run-header/,/run-actions/p'; fail "run #1 did not pass"; }
 curl -s -b "$JAR" "$BASE/demo/runs/1/log?step=2" | tee "$RUN/ship.log"
 grep -q "shipping .* to staging" "$RUN/ship.log" || fail "ship step output missing"
 repo_page=$(curl -s -b "$JAR" "$BASE/demo")
-echo "$repo_page" | grep -q '<th scope="row" class="table-rowheader"><div class="table-cell">staging</div></th>' || fail "deployment not shown on the repository page"
-echo "$repo_page" | grep -q 'vs branch main' || fail "deployment source branch not shown on repository overview"
+grep -q '<th scope="row" class="table-rowheader"><div class="table-cell">staging</div></th>' <<<"$repo_page" || fail "deployment not shown on the repository page"
+grep -q 'vs branch main' <<<"$repo_page" || fail "deployment source branch not shown on repository overview"
 curl -s -b "$JAR" "$BASE/" | grep -q '<td data-label="Target"><div class="table-cell">staging</div></td>' || fail "deployment not shown on Home"
 curl -s -b "$JAR" "$BASE/" | grep -q 'vs branch main' || fail "deployment source branch not shown on Home"
 curl -s -b "$JAR" "$BASE/demo/runs/1" | grep -q '<dt>version</dt>' || fail "summary missing"
@@ -95,7 +101,7 @@ for i in $(seq 1 30); do
   sleep 1
 done
 page=$(curl -s -b "$JAR" "$BASE/demo/runs/2")
-echo "$page" | grep -q 'Cancelled by darius.' || fail "run #2 not cancelled"
+grep -q 'Cancelled by darius.' <<<"$page" || fail "run #2 not cancelled"
 curl -s -b "$JAR" "$BASE/demo/runs/2/log?step=1" | tail -3
 # A cancelled run's container is force-removed in the background, not
 # synchronously with the page reporting "cancelled", so give it a moment.
@@ -123,11 +129,11 @@ git -C "$W" push "$REMOTE" malicious 2>&1 | tee "$RUN/push-malicious.txt"
 grep -q "run #3 queued" "$RUN/push-malicious.txt" || fail "malicious pipeline's run was not queued"
 for _ in $(seq 1 60); do
   page=$(curl -s -b "$JAR" "$BASE/demo/runs/3")
-  echo "$page" | grep -qE 'status-lg is-(passed|failed)' && break
+  grep -qE 'status-lg is-(passed|failed)' <<<"$page" && break
   sleep 1
 done
-echo "$page" | grep -q 'status-lg is-passed' || { echo "$page" | sed -n '/run-header/,/run-actions/p'; fail "the symlink/NUL-output run did not pass cleanly"; }
-echo "$page" | grep -qi '/etc/hostname\|root:' && fail "the symlinked summary leaked file content into the page"
+grep -q 'status-lg is-passed' <<<"$page" || { echo "$page" | sed -n '/run-header/,/run-actions/p'; fail "the symlink/NUL-output run did not pass cleanly"; }
+grep -qi '/etc/hostname\|root:' <<<"$page" && fail "the symlinked summary leaked file content into the page"
 curl -s -b "$JAR" "$BASE/demo/runs/3/log?step=1" | tee "$RUN/nul-output.log"
 grep -qF $'before\xEF\xBF\xBDafter\xEF\xBF\xBDstill-here' "$RUN/nul-output.log" || fail "NUL bytes were not replaced with U+FFFD in the stored log"
 removed=false
@@ -167,8 +173,8 @@ psql -d "$DATABASE" -v ON_ERROR_STOP=1 -c "UPDATE workers SET heartbeat_at=now()
 "$BIN" admin worker cleanup | tee "$RUN/worker-cleanup.txt"
 # The web reaper may settle the run before the cleanup command; assert the final state below.
 page=$(curl -s -b "$JAR" "$BASE/demo/runs/$RUN_NUM")
-echo "$page" | grep -q 'status-lg is-failed' || fail "run #$RUN_NUM was not failed after its worker was killed"
-echo "$page" | grep -q 'stopped responding' || fail "run #$RUN_NUM's failure reason does not explain that its worker was lost"
+grep -q 'status-lg is-failed' <<<"$page" || fail "run #$RUN_NUM was not failed after its worker was killed"
+grep -q 'stopped responding' <<<"$page" || fail "run #$RUN_NUM's failure reason does not explain that its worker was lost"
 [ -z "$(steps)" ] || fail "the killed worker's step container was not removed by cleanup"
 
 step "logs"

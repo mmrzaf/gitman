@@ -46,6 +46,10 @@ column image_hosts.cache_attempt_at timestamp with time zone null=YES default=
 column instance.maintenance boolean null=NO default=false
 column instance.id text null=NO default=
 column instance.singleton boolean null=NO default=true
+column instance_variables.name text null=NO default=
+column instance_variables.value text null=NO default=
+column instance_variables.updated_at timestamp with time zone null=NO default=now()
+column instance_variables.updated_by text null=YES default=
 column people.id text null=NO default=
 column people.username text null=NO default=
 column people.password_hash text null=NO default=
@@ -148,7 +152,7 @@ column runs.target text null=NO default=''::text
 column runs.version text null=NO default=''::text
 column runs.allow_secrets boolean null=NO default=false
 column runs.pipeline bytea null=YES default=
-column runs.required_images ARRAY null=NO default='{}'::text[]
+column runs.required_images text[] null=NO default='{}'::text[]
 column runs.timeout_ns bigint null=NO default=0
 column runs.deadline_at timestamp with time zone null=YES default=
 column runs.cancel_requested boolean null=NO default=false
@@ -157,6 +161,7 @@ column runs.fetch_token_hash text null=YES default=
 column runs.queued_at timestamp with time zone null=NO default=now()
 column runs.started_at timestamp with time zone null=YES default=
 column runs.finished_at timestamp with time zone null=YES default=
+column runs.instance_variables jsonb null=NO default='{}'::jsonb
 column schema_migrations.version bigint null=NO default=
 column schema_migrations.name text null=NO default=
 column schema_migrations.checksum text null=NO default=
@@ -221,78 +226,201 @@ column workers.heartbeat_at timestamp with time zone null=NO default=now()
 column workers.active_runs integer null=NO default=0
 column workers.ready boolean null=NO default=false
 column workers.readiness_reason text null=NO default='Starting'::text
-column workers.images ARRAY null=NO default='{}'::text[]
+column workers.images text[] null=NO default='{}'::text[]
 column workers.readiness_at timestamp with time zone null=YES default=
 column workers.stopped_at timestamp with time zone null=YES default=
-index commit_metadata commit_metadata_pkey
-index deployment_targets deployment_targets_pkey
-index deployment_targets idx_deployment_targets_owner
-index deployments deployments_pkey
-index deployments deployments_step_id_key
-index deployments idx_deployments_created
-index deployments idx_deployments_repo_created
-index deployments idx_deployments_repo_source
-index deployments idx_deployments_repo_target
-index deployments idx_deployments_run
-index events events_pkey
-index events idx_events_created
-index events idx_events_repo_created
-index image_hosts image_hosts_pkey
-index instance instance_pkey
-index people people_pkey
-index people people_username_key
-index push_refusal_refs push_refusal_refs_pkey
-index push_refusals idx_push_refusals_repo_created
-index push_refusals push_refusals_pkey
-index push_updates idx_push_updates_push
-index push_updates push_updates_pkey
-index pushes idx_pushes_created
-index pushes idx_pushes_repo_created
-index pushes pushes_pkey
-index ref_rules ref_rules_pkey
-index ref_rules ref_rules_repo_id_kind_pattern_key
-index refs idx_refs_repo_updated
-index refs refs_pkey
-index repo_push_people repo_push_people_pkey
-index repo_readers repo_readers_pkey
-index repos repos_name_key
-index repos repos_pkey
-index repository_operations idx_repository_operations_completed
-index repository_operations idx_repository_operations_image_pending
-index repository_operations idx_repository_operations_image_recent
-index repository_operations repository_operations_pending_name
-index repository_operations repository_operations_pending_repo
-index repository_operations repository_operations_pkey
-index repository_storage repository_storage_pkey
-index rule_push_people rule_push_people_pkey
-index run_summary run_summary_pkey
-index runs idx_runs_fetch_token
-index runs idx_runs_finished
-index runs idx_runs_push
-index runs idx_runs_queue_order
-index runs idx_runs_repo_commit
-index runs idx_runs_repo_finished
-index runs idx_runs_repo_queued
-index runs idx_runs_repo_ref
-index runs idx_runs_repo_ref_commit
-index runs idx_runs_status
-index runs idx_runs_worker
-index runs runs_id_repo_id_key
-index runs runs_pkey
-index runs runs_repo_id_number_key
-index schema_migrations schema_migrations_pkey
-index secrets secrets_pkey
-index secrets secrets_repo_id_key_key
-index sessions idx_sessions_expires
-index sessions idx_sessions_person
-index sessions sessions_id_key
-index sessions sessions_pkey
-index step_logs step_logs_pkey
-index steps idx_steps_logs_pending
-index steps steps_pkey
-index steps steps_run_id_index_key
-index token_repos token_repos_pkey
-index tokens idx_tokens_person
-index tokens tokens_pkey
-index tokens tokens_token_hash_key
-index workers workers_pkey
+index commit_metadata commit_metadata_pkey CREATE UNIQUE INDEX commit_metadata_pkey ON commit_metadata USING btree (repo_id, hash)
+index deployment_targets deployment_targets_pkey CREATE UNIQUE INDEX deployment_targets_pkey ON deployment_targets USING btree (repo_id, target)
+index deployment_targets idx_deployment_targets_owner CREATE INDEX idx_deployment_targets_owner ON deployment_targets USING btree (owner_run_id) WHERE (owner_run_id IS NOT NULL)
+index deployments deployments_pkey CREATE UNIQUE INDEX deployments_pkey ON deployments USING btree (id)
+index deployments deployments_step_id_key CREATE UNIQUE INDEX deployments_step_id_key ON deployments USING btree (step_id)
+index deployments idx_deployments_created CREATE INDEX idx_deployments_created ON deployments USING btree (created_at DESC)
+index deployments idx_deployments_repo_created CREATE INDEX idx_deployments_repo_created ON deployments USING btree (repo_id, created_at DESC)
+index deployments idx_deployments_repo_source CREATE INDEX idx_deployments_repo_source ON deployments USING btree (repo_id, source_kind, source_name, created_at DESC, id DESC)
+index deployments idx_deployments_repo_target CREATE INDEX idx_deployments_repo_target ON deployments USING btree (repo_id, target, created_at DESC)
+index deployments idx_deployments_run CREATE INDEX idx_deployments_run ON deployments USING btree (run_id)
+index events events_pkey CREATE UNIQUE INDEX events_pkey ON events USING btree (id)
+index events idx_events_created CREATE INDEX idx_events_created ON events USING btree (created_at DESC)
+index events idx_events_repo_created CREATE INDEX idx_events_repo_created ON events USING btree (repo_id, created_at DESC)
+index image_hosts image_hosts_pkey CREATE UNIQUE INDEX image_hosts_pkey ON image_hosts USING btree (host_id)
+index instance instance_pkey CREATE UNIQUE INDEX instance_pkey ON instance USING btree (singleton)
+index instance_variables instance_variables_pkey CREATE UNIQUE INDEX instance_variables_pkey ON instance_variables USING btree (name)
+index people people_pkey CREATE UNIQUE INDEX people_pkey ON people USING btree (id)
+index people people_username_key CREATE UNIQUE INDEX people_username_key ON people USING btree (username)
+index push_refusal_refs push_refusal_refs_pkey CREATE UNIQUE INDEX push_refusal_refs_pkey ON push_refusal_refs USING btree (refusal_id, "position")
+index push_refusals idx_push_refusals_repo_created CREATE INDEX idx_push_refusals_repo_created ON push_refusals USING btree (repo_id, created_at DESC)
+index push_refusals push_refusals_pkey CREATE UNIQUE INDEX push_refusals_pkey ON push_refusals USING btree (id)
+index push_updates idx_push_updates_push CREATE INDEX idx_push_updates_push ON push_updates USING btree (push_id)
+index push_updates push_updates_pkey CREATE UNIQUE INDEX push_updates_pkey ON push_updates USING btree (id)
+index pushes idx_pushes_created CREATE INDEX idx_pushes_created ON pushes USING btree (created_at DESC)
+index pushes idx_pushes_repo_created CREATE INDEX idx_pushes_repo_created ON pushes USING btree (repo_id, created_at DESC)
+index pushes pushes_pkey CREATE UNIQUE INDEX pushes_pkey ON pushes USING btree (id)
+index ref_rules ref_rules_pkey CREATE UNIQUE INDEX ref_rules_pkey ON ref_rules USING btree (id)
+index ref_rules ref_rules_repo_id_kind_pattern_key CREATE UNIQUE INDEX ref_rules_repo_id_kind_pattern_key ON ref_rules USING btree (repo_id, kind, pattern)
+index refs idx_refs_repo_updated CREATE INDEX idx_refs_repo_updated ON refs USING btree (repo_id, updated_at DESC)
+index refs refs_pkey CREATE UNIQUE INDEX refs_pkey ON refs USING btree (repo_id, kind, name)
+index repo_push_people repo_push_people_pkey CREATE UNIQUE INDEX repo_push_people_pkey ON repo_push_people USING btree (repo_id, person_id)
+index repo_readers repo_readers_pkey CREATE UNIQUE INDEX repo_readers_pkey ON repo_readers USING btree (repo_id, person_id)
+index repos repos_name_key CREATE UNIQUE INDEX repos_name_key ON repos USING btree (name)
+index repos repos_pkey CREATE UNIQUE INDEX repos_pkey ON repos USING btree (id)
+index repository_operations idx_repository_operations_completed CREATE INDEX idx_repository_operations_completed ON repository_operations USING btree (completed_at) WHERE (completed_at IS NOT NULL)
+index repository_operations idx_repository_operations_image_pending CREATE INDEX idx_repository_operations_image_pending ON repository_operations USING btree (engine_id, created_at) WHERE ((completed_at IS NULL) AND (kind = ANY (ARRAY['image.remove'::text, 'image.prune'::text, 'cache.prune'::text])))
+index repository_operations idx_repository_operations_image_recent CREATE INDEX idx_repository_operations_image_recent ON repository_operations USING btree (engine_id, created_at DESC) WHERE (kind = ANY (ARRAY['image.remove'::text, 'image.prune'::text, 'cache.prune'::text]))
+index repository_operations repository_operations_pending_name CREATE UNIQUE INDEX repository_operations_pending_name ON repository_operations USING btree (name) WHERE ((kind = 'create'::text) AND (completed_at IS NULL))
+index repository_operations repository_operations_pending_repo CREATE UNIQUE INDEX repository_operations_pending_repo ON repository_operations USING btree (repo_id) WHERE ((completed_at IS NULL) AND (repo_id IS NOT NULL))
+index repository_operations repository_operations_pkey CREATE UNIQUE INDEX repository_operations_pkey ON repository_operations USING btree (id)
+index repository_storage repository_storage_pkey CREATE UNIQUE INDEX repository_storage_pkey ON repository_storage USING btree (repo_id)
+index rule_push_people rule_push_people_pkey CREATE UNIQUE INDEX rule_push_people_pkey ON rule_push_people USING btree (rule_id, person_id)
+index run_summary run_summary_pkey CREATE UNIQUE INDEX run_summary_pkey ON run_summary USING btree (run_id, key)
+index runs idx_runs_fetch_token CREATE UNIQUE INDEX idx_runs_fetch_token ON runs USING btree (fetch_token_hash) WHERE (fetch_token_hash IS NOT NULL)
+index runs idx_runs_finished CREATE INDEX idx_runs_finished ON runs USING btree (finished_at DESC) WHERE (finished_at IS NOT NULL)
+index runs idx_runs_push CREATE INDEX idx_runs_push ON runs USING btree (push_id)
+index runs idx_runs_queue_order CREATE INDEX idx_runs_queue_order ON runs USING btree (queued_at, id) WHERE (status = 'queued'::text)
+index runs idx_runs_repo_commit CREATE INDEX idx_runs_repo_commit ON runs USING btree (repo_id, commit_hash)
+index runs idx_runs_repo_finished CREATE INDEX idx_runs_repo_finished ON runs USING btree (repo_id, finished_at DESC) WHERE (finished_at IS NOT NULL)
+index runs idx_runs_repo_queued CREATE INDEX idx_runs_repo_queued ON runs USING btree (repo_id, queued_at DESC)
+index runs idx_runs_repo_ref CREATE INDEX idx_runs_repo_ref ON runs USING btree (repo_id, ref_kind, ref_name, number DESC)
+index runs idx_runs_repo_ref_commit CREATE INDEX idx_runs_repo_ref_commit ON runs USING btree (repo_id, ref_kind, ref_name, commit_hash, number DESC)
+index runs idx_runs_repo_target_admitted CREATE INDEX idx_runs_repo_target_admitted ON runs USING btree (repo_id, target, queued_at DESC, number DESC) WHERE ((started_at IS NOT NULL) AND (target <> ''::text))
+index runs idx_runs_status CREATE INDEX idx_runs_status ON runs USING btree (status) WHERE (status = ANY (ARRAY['queued'::text, 'running'::text]))
+index runs idx_runs_worker CREATE INDEX idx_runs_worker ON runs USING btree (worker_id)
+index runs runs_id_repo_id_key CREATE UNIQUE INDEX runs_id_repo_id_key ON runs USING btree (id, repo_id)
+index runs runs_pkey CREATE UNIQUE INDEX runs_pkey ON runs USING btree (id)
+index runs runs_repo_id_number_key CREATE UNIQUE INDEX runs_repo_id_number_key ON runs USING btree (repo_id, number)
+index schema_migrations schema_migrations_pkey CREATE UNIQUE INDEX schema_migrations_pkey ON schema_migrations USING btree (version)
+index secrets secrets_pkey CREATE UNIQUE INDEX secrets_pkey ON secrets USING btree (id)
+index secrets secrets_repo_id_key_key CREATE UNIQUE INDEX secrets_repo_id_key_key ON secrets USING btree (repo_id, key)
+index sessions idx_sessions_expires CREATE INDEX idx_sessions_expires ON sessions USING btree (expires_at)
+index sessions idx_sessions_person CREATE INDEX idx_sessions_person ON sessions USING btree (person_id)
+index sessions sessions_id_key CREATE UNIQUE INDEX sessions_id_key ON sessions USING btree (id)
+index sessions sessions_pkey CREATE UNIQUE INDEX sessions_pkey ON sessions USING btree (token_hash)
+index step_logs step_logs_pkey CREATE UNIQUE INDEX step_logs_pkey ON step_logs USING btree (step_id, sequence)
+index steps idx_steps_logs_pending CREATE INDEX idx_steps_logs_pending ON steps USING btree (logs_expired_at) WHERE (logs_expired_at IS NULL)
+index steps steps_pkey CREATE UNIQUE INDEX steps_pkey ON steps USING btree (id)
+index steps steps_run_id_index_key CREATE UNIQUE INDEX steps_run_id_index_key ON steps USING btree (run_id, index)
+index token_repos token_repos_pkey CREATE UNIQUE INDEX token_repos_pkey ON token_repos USING btree (token_id, repo_id)
+index tokens idx_tokens_person CREATE INDEX idx_tokens_person ON tokens USING btree (person_id)
+index tokens tokens_pkey CREATE UNIQUE INDEX tokens_pkey ON tokens USING btree (id)
+index tokens tokens_token_hash_key CREATE UNIQUE INDEX tokens_token_hash_key ON tokens USING btree (token_hash)
+index workers workers_pkey CREATE UNIQUE INDEX workers_pkey ON workers USING btree (id)
+constraint commit_metadata commit_metadata_pkey PRIMARY KEY (repo_id, hash)
+constraint commit_metadata commit_metadata_repo_id_fkey FOREIGN KEY (repo_id) REFERENCES repos(id) ON DELETE CASCADE
+constraint deployment_targets deployment_targets_check CHECK (((owner_run_id IS NULL) = (owner_step_id IS NULL)))
+constraint deployment_targets deployment_targets_owner_run_id_fkey FOREIGN KEY (owner_run_id) REFERENCES runs(id) ON DELETE RESTRICT
+constraint deployment_targets deployment_targets_owner_step_id_fkey FOREIGN KEY (owner_step_id) REFERENCES steps(id) ON DELETE RESTRICT
+constraint deployment_targets deployment_targets_pkey PRIMARY KEY (repo_id, target)
+constraint deployment_targets deployment_targets_repo_id_fkey FOREIGN KEY (repo_id) REFERENCES repos(id) ON DELETE CASCADE
+constraint deployments deployments_check CHECK (((source_kind = ''::text) = (source_name = ''::text)))
+constraint deployments deployments_person_id_fkey FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE SET NULL
+constraint deployments deployments_pkey PRIMARY KEY (id)
+constraint deployments deployments_repo_id_fkey FOREIGN KEY (repo_id) REFERENCES repos(id) ON DELETE CASCADE
+constraint deployments deployments_run_id_repo_id_fkey FOREIGN KEY (run_id, repo_id) REFERENCES runs(id, repo_id) ON DELETE SET NULL (run_id)
+constraint deployments deployments_source_kind_check CHECK ((source_kind = ANY (ARRAY[''::text, 'branch'::text, 'tag'::text])))
+constraint deployments deployments_step_id_key UNIQUE (step_id)
+constraint events events_person_id_fkey FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE SET NULL
+constraint events events_pkey PRIMARY KEY (id)
+constraint events events_repo_id_fkey FOREIGN KEY (repo_id) REFERENCES repos(id) ON DELETE CASCADE
+constraint image_hosts image_hosts_pkey PRIMARY KEY (host_id)
+constraint image_hosts image_hosts_worker_id_fkey FOREIGN KEY (worker_id) REFERENCES workers(id) ON DELETE SET NULL
+constraint instance instance_pkey PRIMARY KEY (singleton)
+constraint instance instance_singleton_check CHECK (singleton)
+constraint instance_variables instance_variables_name_check CHECK (((name ~ '^[A-Z_][A-Z0-9_]*$'::text) AND (name !~~ 'GITMAN\_%'::text) AND (length(name) <= 128)))
+constraint instance_variables instance_variables_pkey PRIMARY KEY (name)
+constraint instance_variables instance_variables_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES people(id) ON DELETE SET NULL
+constraint instance_variables instance_variables_value_check CHECK ((octet_length(value) <= 8192))
+constraint people people_pkey PRIMARY KEY (id)
+constraint people people_username_check CHECK ((username = lower(username)))
+constraint people people_username_key UNIQUE (username)
+constraint push_refusal_refs push_refusal_refs_pkey PRIMARY KEY (refusal_id, "position")
+constraint push_refusal_refs push_refusal_refs_refusal_id_fkey FOREIGN KEY (refusal_id) REFERENCES push_refusals(id) ON DELETE CASCADE
+constraint push_refusals push_refusals_person_id_fkey FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE SET NULL
+constraint push_refusals push_refusals_pkey PRIMARY KEY (id)
+constraint push_refusals push_refusals_repo_id_fkey FOREIGN KEY (repo_id) REFERENCES repos(id) ON DELETE CASCADE
+constraint push_updates push_updates_kind_check CHECK ((kind = ANY (ARRAY['branch'::text, 'tag'::text])))
+constraint push_updates push_updates_pkey PRIMARY KEY (id)
+constraint push_updates push_updates_push_id_fkey FOREIGN KEY (push_id) REFERENCES pushes(id) ON DELETE CASCADE
+constraint pushes pushes_person_id_fkey FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE SET NULL
+constraint pushes pushes_pkey PRIMARY KEY (id)
+constraint pushes pushes_repo_id_fkey FOREIGN KEY (repo_id) REFERENCES repos(id) ON DELETE CASCADE
+constraint ref_rules ref_rules_created_by_fkey FOREIGN KEY (created_by) REFERENCES people(id) ON DELETE SET NULL
+constraint ref_rules ref_rules_kind_check CHECK ((kind = ANY (ARRAY['branch'::text, 'tag'::text])))
+constraint ref_rules ref_rules_pkey PRIMARY KEY (id)
+constraint ref_rules ref_rules_push_policy_check CHECK ((push_policy = ANY (ARRAY['everyone'::text, 'admins'::text, 'people'::text])))
+constraint ref_rules ref_rules_repo_id_fkey FOREIGN KEY (repo_id) REFERENCES repos(id) ON DELETE CASCADE
+constraint ref_rules ref_rules_repo_id_kind_pattern_key UNIQUE (repo_id, kind, pattern)
+constraint ref_rules rule_push_policy_complete TRIGGER DEFERRABLE INITIALLY DEFERRED
+constraint refs refs_kind_check CHECK ((kind = ANY (ARRAY['branch'::text, 'tag'::text])))
+constraint refs refs_pkey PRIMARY KEY (repo_id, kind, name)
+constraint refs refs_repo_id_fkey FOREIGN KEY (repo_id) REFERENCES repos(id) ON DELETE CASCADE
+constraint refs refs_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES people(id) ON DELETE SET NULL
+constraint repo_push_people repo_push_grants_complete TRIGGER DEFERRABLE INITIALLY DEFERRED
+constraint repo_push_people repo_push_people_person_id_fkey FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+constraint repo_push_people repo_push_people_pkey PRIMARY KEY (repo_id, person_id)
+constraint repo_push_people repo_push_people_repo_id_fkey FOREIGN KEY (repo_id) REFERENCES repos(id) ON DELETE CASCADE
+constraint repo_readers repo_readers_person_id_fkey FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+constraint repo_readers repo_readers_pkey PRIMARY KEY (repo_id, person_id)
+constraint repo_readers repo_readers_repo_id_fkey FOREIGN KEY (repo_id) REFERENCES repos(id) ON DELETE CASCADE
+constraint repos repo_push_policy_complete TRIGGER DEFERRABLE INITIALLY DEFERRED
+constraint repos repos_created_by_fkey FOREIGN KEY (created_by) REFERENCES people(id) ON DELETE SET NULL
+constraint repos repos_default_push_policy_check CHECK ((default_push_policy = ANY (ARRAY['everyone'::text, 'admins'::text, 'people'::text])))
+constraint repos repos_name_check CHECK ((name = lower(name)))
+constraint repos repos_name_key UNIQUE (name)
+constraint repos repos_pkey PRIMARY KEY (id)
+constraint repos repos_visibility_check CHECK ((visibility = ANY (ARRAY['everyone'::text, 'restricted'::text])))
+constraint repository_operations repository_operations_kind_check CHECK ((kind = ANY (ARRAY['create'::text, 'delete'::text, 'head'::text, 'push'::text, 'image.remove'::text, 'image.prune'::text, 'cache.prune'::text])))
+constraint repository_operations repository_operations_pkey PRIMARY KEY (id)
+constraint repository_operations repository_operations_target_check CHECK (((kind = ANY (ARRAY['image.remove'::text, 'image.prune'::text, 'cache.prune'::text])) = (repo_id IS NULL)))
+constraint repository_operations repository_operations_worker_id_fkey FOREIGN KEY (worker_id) REFERENCES workers(id) ON DELETE SET NULL
+constraint repository_storage repository_storage_log_bytes_check CHECK (((log_bytes >= 0) AND (log_bytes <= 1073741824)))
+constraint repository_storage repository_storage_pkey PRIMARY KEY (repo_id)
+constraint repository_storage repository_storage_repo_id_fkey FOREIGN KEY (repo_id) REFERENCES repos(id) ON DELETE CASCADE
+constraint rule_push_people rule_push_grants_complete TRIGGER DEFERRABLE INITIALLY DEFERRED
+constraint rule_push_people rule_push_people_person_id_fkey FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+constraint rule_push_people rule_push_people_pkey PRIMARY KEY (rule_id, person_id)
+constraint rule_push_people rule_push_people_rule_id_fkey FOREIGN KEY (rule_id) REFERENCES ref_rules(id) ON DELETE CASCADE
+constraint run_summary run_summary_pkey PRIMARY KEY (run_id, key)
+constraint run_summary run_summary_run_id_fkey FOREIGN KEY (run_id) REFERENCES runs(id) ON DELETE CASCADE
+constraint runs runs_finished_matches_status CHECK (((status = ANY (ARRAY['queued'::text, 'running'::text])) = (finished_at IS NULL)))
+constraint runs runs_id_repo_id_key UNIQUE (id, repo_id)
+constraint runs runs_instance_variables_check CHECK ((jsonb_typeof(instance_variables) = 'object'::text))
+constraint runs runs_pkey PRIMARY KEY (id)
+constraint runs runs_push_id_fkey FOREIGN KEY (push_id) REFERENCES pushes(id) ON DELETE SET NULL
+constraint runs runs_queued_not_started CHECK (((status <> 'queued'::text) OR (started_at IS NULL)))
+constraint runs runs_ref_kind_check CHECK ((ref_kind = ANY (ARRAY['branch'::text, 'tag'::text])))
+constraint runs runs_ref_name_check CHECK ((ref_name <> ''::text))
+constraint runs runs_repo_id_fkey FOREIGN KEY (repo_id) REFERENCES repos(id) ON DELETE CASCADE
+constraint runs runs_repo_id_number_key UNIQUE (repo_id, number)
+constraint runs runs_running_on_a_worker CHECK (((status <> 'running'::text) OR ((started_at IS NOT NULL) AND (worker_id IS NOT NULL))))
+constraint runs runs_status_check CHECK ((status = ANY (ARRAY['queued'::text, 'running'::text, 'passed'::text, 'failed'::text, 'cancelled'::text])))
+constraint runs runs_timeout_ns_check CHECK ((timeout_ns >= 0))
+constraint runs runs_trigger_check CHECK ((trigger = ANY (ARRAY['push'::text, 'manual'::text])))
+constraint runs runs_triggered_by_fkey FOREIGN KEY (triggered_by) REFERENCES people(id) ON DELETE SET NULL
+constraint runs runs_worker_id_fkey FOREIGN KEY (worker_id) REFERENCES workers(id) ON DELETE SET NULL
+constraint schema_migrations schema_migrations_pkey PRIMARY KEY (version)
+constraint secrets secrets_created_by_fkey FOREIGN KEY (created_by) REFERENCES people(id) ON DELETE SET NULL
+constraint secrets secrets_nonce_check CHECK ((octet_length(nonce) = 12))
+constraint secrets secrets_pkey PRIMARY KEY (id)
+constraint secrets secrets_repo_id_fkey FOREIGN KEY (repo_id) REFERENCES repos(id) ON DELETE CASCADE
+constraint secrets secrets_repo_id_key_key UNIQUE (repo_id, key)
+constraint sessions sessions_id_key UNIQUE (id)
+constraint sessions sessions_person_id_fkey FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+constraint sessions sessions_pkey PRIMARY KEY (token_hash)
+constraint step_logs step_logs_byte_len_check CHECK (((byte_len >= 0) AND (byte_len <= 65536)))
+constraint step_logs step_logs_pkey PRIMARY KEY (step_id, sequence)
+constraint step_logs step_logs_repo_id_fkey FOREIGN KEY (repo_id) REFERENCES repos(id) ON DELETE CASCADE
+constraint step_logs step_logs_step_id_fkey FOREIGN KEY (step_id) REFERENCES steps(id) ON DELETE CASCADE
+constraint steps steps_pkey PRIMARY KEY (id)
+constraint steps steps_run_id_fkey FOREIGN KEY (run_id) REFERENCES runs(id) ON DELETE CASCADE
+constraint steps steps_run_id_index_key UNIQUE (run_id, index)
+constraint steps steps_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'running'::text, 'passed'::text, 'failed'::text, 'skipped'::text, 'cancelled'::text])))
+constraint steps steps_type_check CHECK ((type = ANY (ARRAY['run'::text, 'deploy'::text])))
+constraint token_repos token_grants_complete TRIGGER DEFERRABLE INITIALLY DEFERRED
+constraint token_repos token_repos_pkey PRIMARY KEY (token_id, repo_id)
+constraint token_repos token_repos_repo_id_fkey FOREIGN KEY (repo_id) REFERENCES repos(id) ON DELETE CASCADE
+constraint token_repos token_repos_token_id_fkey FOREIGN KEY (token_id) REFERENCES tokens(id) ON DELETE CASCADE
+constraint tokens token_repositories_complete TRIGGER DEFERRABLE INITIALLY DEFERRED
+constraint tokens tokens_person_id_fkey FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+constraint tokens tokens_pkey PRIMARY KEY (id)
+constraint tokens tokens_scope_check CHECK ((scope = ANY (ARRAY['read'::text, 'write'::text])))
+constraint tokens tokens_token_hash_key UNIQUE (token_hash)
+constraint workers workers_pkey PRIMARY KEY (id)

@@ -20,7 +20,9 @@ var ErrWorkerAlive = errors.New("worker is still heartbeating")
 // containers are stopped; only then does Gitman fail its running runs,
 // release their deployment targets, mark their containers removed, and
 // stop the worker record. It is never automatic.
-func (s *Service) ReleaseLostWorker(ctx context.Context, workerID, onlyRunID string) (int, error) {
+//
+// actorID is who released it, empty from the command line.
+func (s *Service) ReleaseLostWorker(ctx context.Context, workerID, onlyRunID, actorID string) (int, error) {
 	ctx, stop := context.WithTimeout(ctx, 30*time.Second)
 	defer stop()
 	released := 0
@@ -126,8 +128,49 @@ func (s *Service) ReleaseLostWorker(ctx context.Context, workerID, onlyRunID str
 		`, workerID); err != nil {
 			return err
 		}
-		return activity.RecordAdmin(ctx, tx, "", "", activity.WorkerReleased,
+		return activity.RecordAdmin(ctx, tx, "", actorID, activity.WorkerReleased,
 			fmt.Sprintf("%s (%s), %d run(s)", hostname, workerID, released))
 	})
 	return released, err
+}
+
+// HeldTarget is a deployment target whose owner is a run on a worker that
+// stopped heartbeating: no other deploy to it can start until the worker
+// recovers the run, or an operator confirms the worker is gone and
+// releases it.
+type HeldTarget struct {
+	RepoName  string
+	Target    string
+	RunNumber int64
+	WorkerID  string
+	Hostname  string
+	// Heartbeat is when the worker was last heard from.
+	Heartbeat time.Time
+}
+
+// TargetsHeldByLostWorkers lists the deployment targets owned by runs of
+// workers that are stopped or no longer heartbeating.
+func (s *Service) TargetsHeldByLostWorkers(ctx context.Context) ([]HeldTarget, error) {
+	rows, err := s.db.Q.Query(ctx, `
+		SELECT repos.name, t.target, r.number, w.id, w.hostname, w.heartbeat_at
+		FROM deployment_targets t
+		JOIN runs r ON r.id = t.owner_run_id
+		JOIN repos ON repos.id = t.repo_id
+		JOIN workers w ON w.id = r.worker_id
+		WHERE w.stopped_at IS NOT NULL OR w.heartbeat_at < now() - make_interval(secs => $1)
+		ORDER BY w.heartbeat_at, repos.name, t.target
+	`, WorkerLostAfter.Seconds())
+	if err != nil {
+		return nil, fmt.Errorf("list targets held by lost workers: %w", err)
+	}
+	defer rows.Close()
+	var held []HeldTarget
+	for rows.Next() {
+		var h HeldTarget
+		if err := rows.Scan(&h.RepoName, &h.Target, &h.RunNumber, &h.WorkerID, &h.Hostname, &h.Heartbeat); err != nil {
+			return nil, fmt.Errorf("scan a held target: %w", err)
+		}
+		held = append(held, h)
+	}
+	return held, rows.Err()
 }

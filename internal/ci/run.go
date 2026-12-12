@@ -135,6 +135,9 @@ type Claim struct {
 	// AllowSecrets is the ref rule's decision, as it was when the run was
 	// created.
 	AllowSecrets bool
+	// InstanceVariables are the instance variables as they were when the
+	// run was created; the pipeline's own env overrides them.
+	InstanceVariables map[string]string
 	// Pipeline is the pipeline file the run was created from, whose
 	// Docker use, target and steps its ref's rules were checked against.
 	// A worker runs exactly this, never the file in its own checkout.
@@ -173,7 +176,9 @@ type RunDetail struct {
 	AllowSecrets bool
 	// CancelRequested is set while a running run is being stopped.
 	CancelRequested bool
-	Steps           []StepDetail
+	// Variables are the instance variables the run was created with.
+	Variables []RunVariable
+	Steps     []StepDetail
 	// Results holds the key=value lines the run wrote to
 	// $GITMAN_SUMMARY, in key order.
 	Results []SummaryEntry

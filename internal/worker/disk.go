@@ -82,8 +82,8 @@ func filesystemUsage(ctx context.Context, tree fs.FS, limit int64) (int64, error
 
 // monitorDisk stops execution when its monitored budget or the host reserve
 // fails. These are monitored limits, not filesystem quotas; one write can exceed
-// them between checks. Socket-enabled pipelines also need operator quotas for
-// any child containers they create themselves.
+// them between checks. Containers a socket-enabled step creates write to the
+// Docker daemon's own storage, which this budget does not count.
 func monitorDisk(ctx context.Context, root, reserveRoot string, resources config.Resources, stop context.CancelCauseFunc) {
 	monitorDiskWith(ctx, root, reserveRoot, resources, stop, diskCheckInterval, workspaceUsage)
 }

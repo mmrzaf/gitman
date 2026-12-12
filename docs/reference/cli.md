@@ -53,6 +53,7 @@ gitman admin rule set [--replace] [--push everyone|admins|people] [--people a,b]
                       [--run] [--docker] [--secrets] [--deploy] <repo> branch|tag <pattern>
 gitman admin rule delete <repo> branch|tag <pattern>
 gitman admin run cancel <repo> <number>
+gitman admin variable list | set <name> <value> | unset <name>
 gitman admin worker cleanup
 gitman admin worker release --confirm [--run ID] <worker-id>
 gitman admin images list [--worker ID] [--class required|built|other] [--json]
@@ -118,7 +119,9 @@ Flags go before the positional arguments.
   good. It refuses a worker that is still heartbeating, fails its running
   runs, releases their deployment targets, marks their containers removed
   and stops the worker record. Use it only after confirming the host and
-  its containers are gone; `--run ID` limits it to one run.
+  its containers are gone; `--run ID` limits it to one run. An admin can
+  release a whole worker the same way from the **Workers** page, which lists
+  the deployment targets a stopped worker still owns.
 - `admin images list` shows each Docker host's inventory with its class,
   reason, size, age, in-use/deployed state and whether it is prunable. `--json`
   emits the same structure for scripts; `--worker` selects one worker's host.
@@ -156,4 +159,7 @@ Flags go before the positional arguments.
   migration ledger; unrecognized schemas are rejected without modification.
   A binary also refuses unknown newer or modified applied migrations.
 - `gitman doctor` is read-only and safe beside a live web or worker. It
-  exits 0 with only warnings, and 1 if any check fails.
+  exits 0 with only warnings, and 1 if any check fails. Its schema check
+  compares the live tables, columns, indexes and constraints with what this
+  version's migrations produce, so a change made by hand fails it even when
+  every migration is recorded as applied.

@@ -102,6 +102,11 @@ var adminGroups = map[string]map[string]adminAction{
 		"remove": {"<repo> <username>", adminReaderRemove},
 		"list":   {"<repo>", adminReaderList},
 	},
+	"variable": {
+		"list":  {"", adminVariableList},
+		"set":   {"<name> <value>", adminVariableSet},
+		"unset": {"<name>", adminVariableUnset},
+	},
 	"worker": {
 		"cleanup": {"", adminWorkerCleanup},
 		"release": {"--confirm [--run ID] <worker-id>", adminWorkerRelease},
@@ -769,6 +774,48 @@ func adminReaderList(ctx context.Context, env *adminEnv, args []string) error {
 	return nil
 }
 
+func adminVariableList(ctx context.Context, env *adminEnv, args []string) error {
+	if _, err := parseArgs(flag.NewFlagSet("variable list", flag.ContinueOnError), args, 0, "gitman admin variable list"); err != nil {
+		return err
+	}
+	variables, err := env.ci.Variables(ctx)
+	if err != nil {
+		return err
+	}
+	if len(variables) == 0 {
+		fmt.Fprintln(env.out, "No instance variables.")
+		return nil
+	}
+	for _, v := range variables {
+		fmt.Fprintf(env.out, "%s=%s\n", v.Name, v.Value)
+	}
+	return nil
+}
+
+func adminVariableSet(ctx context.Context, env *adminEnv, args []string) error {
+	pos, err := parseArgs(flag.NewFlagSet("variable set", flag.ContinueOnError), args, 2, "gitman admin variable set <name> <value>")
+	if err != nil {
+		return err
+	}
+	if err := env.ci.SetVariable(ctx, pos[0], pos[1], ""); err != nil {
+		return err
+	}
+	fmt.Fprintf(env.out, "Set %s. Runs created from now on get it.\n", pos[0])
+	return nil
+}
+
+func adminVariableUnset(ctx context.Context, env *adminEnv, args []string) error {
+	pos, err := parseArgs(flag.NewFlagSet("variable unset", flag.ContinueOnError), args, 1, "gitman admin variable unset <name>")
+	if err != nil {
+		return err
+	}
+	if err := env.ci.DeleteVariable(ctx, pos[0], ""); err != nil {
+		return err
+	}
+	fmt.Fprintf(env.out, "Removed %s. Runs already created keep it.\n", pos[0])
+	return nil
+}
+
 // adminWorkerCleanup fails the runs of any worker that has stopped
 // heartbeating, then removes the step containers and workspaces this
 // host's workers left behind. A worker does both periodically on its
@@ -810,7 +857,7 @@ func adminWorkerRelease(ctx context.Context, env *adminEnv, args []string) error
 	if !*confirm {
 		return fmt.Errorf("refusing without --confirm: this releases deployment targets and assumes the worker's containers are stopped")
 	}
-	released, err := env.ci.ReleaseLostWorker(ctx, pos[0], *runID)
+	released, err := env.ci.ReleaseLostWorker(ctx, pos[0], *runID, "")
 	switch {
 	case errors.Is(err, postgres.ErrNotFound):
 		if *runID != "" {

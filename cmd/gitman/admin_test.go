@@ -129,9 +129,16 @@ func TestAdminWorkerCleanupFailsLostRunsBeforeRemovingLeftovers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// One listing of step containers and one of their children, both
+	// only this instance's.
 	ps := fake.CallsTo(t, "ps")
-	if len(ps) != 1 || !slices.Contains(ps[0], "label=gitman.instance="+instance) {
-		t.Errorf("ps calls = %q; want one, filtered to this instance's containers", ps)
+	if len(ps) != 2 || !slices.Contains(ps[0], "label=gitman.run") || !slices.Contains(ps[1], "label=gitman.child") {
+		t.Errorf("ps calls = %q; want the step containers, then the children", ps)
+	}
+	for _, call := range ps {
+		if !slices.Contains(call, "label=gitman.instance="+instance) {
+			t.Errorf("ps call %q is not filtered to this instance", call)
+		}
 	}
 	if rm := fake.CallsTo(t, "rm"); len(rm) != 1 || rm[0][len(rm[0])-1] != "c1" {
 		t.Errorf("rm calls = %q; want c1 removed", rm)
@@ -626,5 +633,31 @@ func TestAdminRunCancel(t *testing.T) {
 	}
 	if err := adminRunCancel(ctx, env, []string{"demo", "not-a-number"}); err == nil {
 		t.Error("expected a non-numeric run number to be rejected")
+	}
+}
+
+func TestAdminVariableSetListUnset(t *testing.T) {
+	env, _, _ := newAdminEnv(t)
+	ctx := t.Context()
+	if err := adminVariableList(ctx, env, nil); err != nil || !strings.Contains(outputOf(env), "No instance variables.") {
+		t.Fatalf("empty list: %v %q", err, outputOf(env))
+	}
+	if err := adminVariableSet(ctx, env, []string{"JAVA_OPTS", "-Xmx1g -Dfile.encoding=UTF-8"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := adminVariableSet(ctx, env, []string{"GITMAN_REF", "main"}); err == nil || !strings.Contains(err.Error(), "reserved") {
+		t.Fatalf("a reserved name: %v", err)
+	}
+	if err := adminVariableList(ctx, env, nil); err != nil || !strings.Contains(outputOf(env), "JAVA_OPTS=-Xmx1g -Dfile.encoding=UTF-8\n") {
+		t.Fatalf("list: %v %q", err, outputOf(env))
+	}
+	if err := adminVariableUnset(ctx, env, []string{"JAVA_OPTS"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := adminVariableUnset(ctx, env, []string{"JAVA_OPTS"}); err == nil {
+		t.Fatal("unsetting a missing variable succeeded")
+	}
+	if err := adminVariableSet(ctx, env, []string{"ONLY_A_NAME"}); err == nil || !strings.Contains(err.Error(), "usage:") {
+		t.Fatalf("missing value: %v", err)
 	}
 }

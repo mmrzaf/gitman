@@ -29,13 +29,19 @@ func insertRun(ctx context.Context, tx postgres.Querier, run *Created, p CreateP
 		images = append(images, cfg.Image)
 		images = append(images, cfg.Requires...)
 	}
-	_, err := tx.Exec(ctx, `
+	variables, err := snapshotVariables(ctx, tx)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `
 		INSERT INTO runs (id, repo_id, number, commit_hash, ref_kind, ref_name, trigger, triggered_by, push_id,
-		                  status, reason, target, version, allow_secrets, pipeline, finished_at, timeout_ns, required_images)
+		                  status, reason, target, version, allow_secrets, pipeline, finished_at, timeout_ns, required_images,
+		                  instance_variables)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, ''), NULLIF($9, ''), $10, $11, $12, $13, $14,
-		        $16::bytea, CASE WHEN $15 THEN now() END, $17, $18)
+		        $16::bytea, CASE WHEN $15 THEN now() END, $17, $18, $19::jsonb)
 	`, run.ID, p.RepoID, number, p.Commit, string(p.RefKind), p.RefName, p.Trigger, p.PersonID, p.PushID,
-		run.Status, run.Reason, run.Target, run.Version, p.Decision.AllowSecrets, finished, p.Pipeline, int64(timeout), normalizeImages(images))
+		run.Status, run.Reason, run.Target, run.Version, p.Decision.AllowSecrets, finished, p.Pipeline, int64(timeout), normalizeImages(images),
+		variables)
 	if err != nil {
 		return fmt.Errorf("insert run: %w", err)
 	}
@@ -270,45 +276,43 @@ func selectLatestRunPerCommit(ctx context.Context, q postgres.Querier, repoID st
 // selectLiveDeployments returns the latest deployment for every
 // repository and target, or, with repoID, for one repository's targets.
 func selectLiveDeployments(ctx context.Context, q postgres.Querier, repoID string) ([]Deployment, error) {
-	rows, err := q.Query(ctx, `
-		SELECT DISTINCT ON (d.repo_id, d.target)
-		       d.repo_id, d.target, d.version, d.commit_hash, d.source_kind, d.source_name,
-		       COALESCE(r.number, 0), COALESCE(p.username, ''), d.created_at
-		FROM deployments d
-		LEFT JOIN runs r ON r.id = d.run_id
-		LEFT JOIN people p ON p.id = d.person_id
-		WHERE d.repo_id = $1
-		ORDER BY d.repo_id, d.target, d.created_at DESC, d.id DESC
-	`, repoID)
-	if err != nil {
-		return nil, fmt.Errorf("list live deployments: %w", err)
-	}
-	defer rows.Close()
-	var result []Deployment
-	for rows.Next() {
-		var d Deployment
-		if err := rows.Scan(&d.RepoID, &d.Target, &d.Version, &d.Commit, &d.SourceKind, &d.SourceName, &d.RunNumber, &d.Person, &d.At); err != nil {
-			return nil, fmt.Errorf("scan deployment: %w", err)
-		}
-		result = append(result, d)
-	}
-	return result, rows.Err()
+	return queryLiveDeployments(ctx, q, `d.repo_id = $1`, repoID)
 }
 
 // selectLiveDeploymentsForRepos is selectLiveDeployments, restricted to
 // repoIDs — the instance-wide board for someone who cannot necessarily
 // see every repository.
 func selectLiveDeploymentsForRepos(ctx context.Context, q postgres.Querier, repoIDs []string) ([]Deployment, error) {
+	return queryLiveDeployments(ctx, q, `d.repo_id = ANY($1)`, repoIDs)
+}
+
+// queryLiveDeployments lists the latest deployment of each target of the
+// repositories where selects, with the ref each target follows now: that
+// of the latest run that resolved to it and was admitted. A run refused at
+// creation, such as a manual run of a ref no rule lets deploy, never
+// started and does not count. A target with no such run follows the ref
+// its deployment came from.
+func queryLiveDeployments(ctx context.Context, q postgres.Querier, where string, arg any) ([]Deployment, error) {
 	rows, err := q.Query(ctx, `
-		SELECT DISTINCT ON (d.repo_id, d.target)
-		       d.repo_id, d.target, d.version, d.commit_hash, d.source_kind, d.source_name,
-		       COALESCE(r.number, 0), COALESCE(p.username, ''), d.created_at
-		FROM deployments d
-		LEFT JOIN runs r ON r.id = d.run_id
-		LEFT JOIN people p ON p.id = d.person_id
-		WHERE d.repo_id = ANY($1)
-		ORDER BY d.repo_id, d.target, d.created_at DESC, d.id DESC
-	`, repoIDs)
+		SELECT live.*, COALESCE(f.ref_kind, live.source_kind), COALESCE(f.ref_name, live.source_name)
+		FROM (
+			SELECT DISTINCT ON (d.repo_id, d.target)
+			       d.repo_id, d.target, d.version, d.commit_hash, d.source_kind, d.source_name,
+			       COALESCE(r.number, 0) AS number, COALESCE(p.username, '') AS person, d.created_at
+			FROM deployments d
+			LEFT JOIN runs r ON r.id = d.run_id
+			LEFT JOIN people p ON p.id = d.person_id
+			WHERE `+where+`
+			ORDER BY d.repo_id, d.target, d.created_at DESC, d.id DESC
+		) live
+		LEFT JOIN LATERAL (
+			SELECT runs.ref_kind, runs.ref_name FROM runs
+			WHERE runs.repo_id = live.repo_id AND runs.target = live.target AND runs.started_at IS NOT NULL
+			ORDER BY runs.queued_at DESC, runs.number DESC
+			LIMIT 1
+		) f ON true
+		ORDER BY live.repo_id, live.target
+	`, arg)
 	if err != nil {
 		return nil, fmt.Errorf("list live deployments: %w", err)
 	}
@@ -316,7 +320,8 @@ func selectLiveDeploymentsForRepos(ctx context.Context, q postgres.Querier, repo
 	var result []Deployment
 	for rows.Next() {
 		var d Deployment
-		if err := rows.Scan(&d.RepoID, &d.Target, &d.Version, &d.Commit, &d.SourceKind, &d.SourceName, &d.RunNumber, &d.Person, &d.At); err != nil {
+		if err := rows.Scan(&d.RepoID, &d.Target, &d.Version, &d.Commit, &d.SourceKind, &d.SourceName, &d.RunNumber, &d.Person, &d.At,
+			&d.FollowsKind, &d.FollowsName); err != nil {
 			return nil, fmt.Errorf("scan deployment: %w", err)
 		}
 		result = append(result, d)
@@ -396,6 +401,7 @@ func claimNextRun(ctx context.Context, tx postgres.Tx, workerID, fetchTokenHash 
 
 func claimNextRunForRepo(ctx context.Context, tx postgres.Tx, workerID, fetchTokenHash string, timeout time.Duration, images []string, repoID string) (*Claim, error) {
 	c := &Claim{}
+	var variables []byte
 	err := tx.QueryRow(ctx, `
 		UPDATE runs SET status = 'running', started_at = now(), worker_id = $1, fetch_token_hash = $2,
  deadline_at = now() + (COALESCE(NULLIF(timeout_ns, 0), $3)::double precision / 1000000000) * interval '1 second'
@@ -405,11 +411,15 @@ func claimNextRunForRepo(ctx context.Context, tx postgres.Tx, workerID, fetchTok
 			FOR UPDATE SKIP LOCKED LIMIT 1
 		) AND repos.id = runs.repo_id
 		RETURNING runs.id, runs.repo_id, repos.name, runs.number, runs.commit_hash, runs.ref_kind,
-		          runs.ref_name, runs.target, runs.version, runs.allow_secrets, runs.pipeline, runs.deadline_at
+		          runs.ref_name, runs.target, runs.version, runs.allow_secrets, runs.pipeline, runs.deadline_at,
+		          runs.instance_variables
 	`, workerID, fetchTokenHash, int64(timeout), images, repoID).Scan(&c.RunID, &c.RepoID, &c.RepoName, &c.Number, &c.Commit, &c.RefKind,
-		&c.RefName, &c.Target, &c.Version, &c.AllowSecrets, &c.Pipeline, &c.Deadline)
+		&c.RefName, &c.Target, &c.Version, &c.AllowSecrets, &c.Pipeline, &c.Deadline, &variables)
 	if err != nil {
 		return nil, postgres.NormalizeNotFound(err)
+	}
+	if c.InstanceVariables, err = decodeVariables(variables); err != nil {
+		return nil, err
 	}
 	rows, err := tx.Query(ctx, `SELECT id, index, name, type, status = 'skipped' FROM steps WHERE run_id = $1 ORDER BY index`, c.RunID)
 	if err != nil {
@@ -682,18 +692,25 @@ func selectRunningRunIDs(ctx context.Context, q postgres.Querier) (map[string]bo
 
 func selectRunDetail(ctx context.Context, q postgres.Querier, repoID string, number int64) (*RunDetail, error) {
 	d := &RunDetail{}
+	var variables, pipeline []byte
 	err := q.QueryRow(ctx, `
-		SELECT `+summaryColumns+`, r.repo_id, r.version, r.allow_secrets, r.cancel_requested
+		SELECT `+summaryColumns+`, r.repo_id, r.version, r.allow_secrets, r.cancel_requested,
+		       r.instance_variables, CASE WHEN r.instance_variables <> '{}'::jsonb THEN r.pipeline END
 		FROM runs r
 		JOIN repos ON repos.id = r.repo_id
 		LEFT JOIN people p ON p.id = r.triggered_by
 		WHERE r.repo_id = $1 AND r.number = $2
 	`, repoID, number).Scan(&d.ID, &d.RepoName, &d.Number, &d.RefKind, &d.RefName, &d.Commit, &d.Trigger, &d.Status, &d.Reason, &d.Target,
 		&d.Actor, &d.QueuedAt, &d.StartedAt, &d.FinishedAt, &d.Deployed,
-		&d.RepoID, &d.Version, &d.AllowSecrets, &d.CancelRequested)
+		&d.RepoID, &d.Version, &d.AllowSecrets, &d.CancelRequested, &variables, &pipeline)
 	if err != nil {
 		return nil, postgres.NormalizeNotFound(err)
 	}
+	instance, err := decodeVariables(variables)
+	if err != nil {
+		return nil, err
+	}
+	d.Variables = runVariables(instance, pipeline, d.Target)
 
 	rows, err := q.Query(ctx, `
 		SELECT s.id, s.index, s.name, s.type, s.status, s.exit_code, s.started_at, s.finished_at,

@@ -296,23 +296,20 @@ func TestForRepoListsRefChangesAndEventsNewestFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	// What seed gave this repository (a push update, a finished run, a
-	// deployment and an event), the four updates above and the run they
-	// started; the other repository's push is not part of it, and neither is
-	// the run still running.
-	if more || len(entries) != 9 {
-		t.Fatalf("got %d entries (more=%v), want 9: %+v", len(entries), more, entries)
+	// deployment and an event) and the four updates above; the run the
+	// push started is on its update's line, not one of its own. The other
+	// repository's push is not part of it, and neither is the run still
+	// running.
+	if more || len(entries) != 8 {
+		t.Fatalf("got %d entries (more=%v), want 8: %+v", len(entries), more, entries)
 	}
 	for i := 1; i < len(entries); i++ {
 		if entries[i-1].At.Before(entries[i].At) {
 			t.Fatalf("entries are not newest first at index %d", i)
 		}
 	}
-	// The run that just finished is the newest thing, then the four updates.
-	if e := entries[0]; e.Kind != KindRun || e.RunNumber != 3 || e.RunStatus != "failed" || e.RefName != "new" {
-		t.Errorf("the finished run is out of place: %+v", e)
-	}
 	changes := map[string]RepoEntry{}
-	for _, e := range entries[1:5] {
+	for _, e := range entries[:4] {
 		if e.Kind != KindPush || e.Actor != "darius" {
 			t.Fatalf("entry = %+v", e)
 		}
@@ -329,12 +326,82 @@ func TestForRepoListsRefChangesAndEventsNewestFirst(t *testing.T) {
 	if e := changes["main"]; e.RunNumber != 0 {
 		t.Errorf("a ref that started no run has one: %+v", e)
 	}
-	rest := entries[5:]
+	rest := entries[4:]
 	if rest[0].Kind != KindEvent || rest[0].Action != RuleSaved ||
 		rest[1].Kind != KindDeployment || rest[1].Target != "staging" || rest[1].Version != "v1" || rest[1].RunNumber != 1 ||
 		rest[2].Kind != KindRun || rest[2].RunStatus != "passed" || rest[2].RefName != "main" ||
 		rest[3].Kind != KindPush || rest[3].Change != Pushed {
 		t.Errorf("the settings change, deployment, run and older push are out of place: %+v", rest)
+	}
+}
+
+// TestFeedsShowAPushsRunAndDeploymentOnItsLine is one push to main whose
+// run deployed: one line says all of it, on a repository's feed and on
+// Home. A manual run, and the runs of a push too big to list its refs one
+// by one, keep lines of their own.
+func TestFeedsShowAPushsRunAndDeploymentOnItsLine(t *testing.T) {
+	database := pgtest.Open(t)
+	ctx := context.Background()
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := database.Pool.Exec(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO people (id, username, password_hash) VALUES ('p1', 'darius', 'x')`)
+	exec(`INSERT INTO repos (id, name) VALUES ('r1', 'shop')`)
+	base := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	exec(`INSERT INTO pushes (id, repo_id, person_id, created_at) VALUES ('push1', 'r1', 'p1', $1)`, base)
+	exec(`INSERT INTO push_updates (id, push_id, kind, name, old_commit, new_commit, is_create, is_delete, is_force)
+	      VALUES ('pu1', 'push1', 'branch', 'main', repeat('a',40), repeat('b',40), false, false, false)`)
+	exec(`INSERT INTO runs (id, repo_id, number, commit_hash, ref_kind, ref_name, trigger, triggered_by, push_id, status, target, finished_at)
+	      VALUES ('run1', 'r1', 1, repeat('b',40), 'branch', 'main', 'push', 'p1', 'push1', 'passed', 'staging', $1)`, base.Add(3*time.Minute))
+	exec(`INSERT INTO deployments (id, repo_id, target, run_id, version, commit_hash, person_id, source_kind, source_name, created_at)
+	      VALUES ('dep1', 'r1', 'staging', 'run1', 'bbbbbbbbbbbb', repeat('b',40), 'p1', 'branch', 'main', $1)`, base.Add(2*time.Minute))
+	exec(`INSERT INTO runs (id, repo_id, number, commit_hash, ref_kind, ref_name, trigger, triggered_by, status, finished_at)
+	      VALUES ('run2', 'r1', 2, repeat('b',40), 'branch', 'main', 'manual', 'p1', 'failed', $1)`, base.Add(5*time.Minute))
+	// Five tags in one push are one line, which names no run.
+	exec(`INSERT INTO pushes (id, repo_id, person_id, created_at) VALUES ('push2', 'r1', 'p1', $1)`, base.Add(10*time.Minute))
+	for i := 1; i <= 5; i++ {
+		exec(`INSERT INTO push_updates (id, push_id, kind, name, old_commit, new_commit, is_create, is_delete, is_force)
+		      VALUES ($1, 'push2', 'tag', $2, repeat('0',40), repeat('b',40), true, false, false)`, fmt.Sprintf("pt%d", i), fmt.Sprintf("v1.%d", i))
+	}
+	exec(`INSERT INTO runs (id, repo_id, number, commit_hash, ref_kind, ref_name, trigger, triggered_by, push_id, status, finished_at)
+	      VALUES ('run3', 'r1', 3, repeat('b',40), 'tag', 'v1.5', 'push', 'p1', 'push2', 'passed', $1)`, base.Add(11*time.Minute))
+
+	entries, _, err := NewService(database).ForRepo(ctx, "r1", "", 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for _, e := range entries {
+		lines = append(lines, fmt.Sprintf("%s %s #%d %s %s %v", e.Kind, e.RefName, e.RunNumber, e.RunStatus, e.RunTarget, e.Deployed))
+	}
+	want := []string{
+		"run v1.5 #3 passed  false",
+		"push  #0   false",
+		"run main #2 failed  false",
+		"push main #1 passed staging true",
+	}
+	if strings.Join(lines, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("repository feed:\n%s\nwant:\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
+	}
+
+	home, err := NewService(database).Recent(ctx, nil, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines = nil
+	for _, e := range home {
+		lines = append(lines, fmt.Sprintf("%s #%d %+v", e.Kind, e.RunNumber, e.Runs))
+	}
+	want = []string{
+		"push #0 [{Number:3 Status:passed Target: Deployed:false}]",
+		"run #2 []",
+		"push #0 [{Number:1 Status:passed Target:staging Deployed:true}]",
+	}
+	if strings.Join(lines, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("Home feed:\n%s\nwant:\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
 	}
 }
 

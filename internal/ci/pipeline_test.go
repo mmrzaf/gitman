@@ -164,7 +164,7 @@ func TestResolvedEnvLayering(t *testing.T) {
 	}
 	rc := RunContext{Repo: "x", RefKind: git.KindBranch, RefName: "develop", Target: "staging", Commit: "abc1234"}
 
-	env := cfg.ResolvedEnv(rc)
+	env := cfg.ResolvedEnv(rc, nil)
 	if env["GITMAN_TARGET"] != "staging" {
 		t.Errorf("built-in GITMAN_TARGET = %q", env["GITMAN_TARGET"])
 	}
@@ -182,7 +182,7 @@ func TestResolvedEnvLayering(t *testing.T) {
 func TestResolvedEnvNoTarget(t *testing.T) {
 	cfg := &Config{Env: map[string]string{"SHARED_ONLY": "shared"}}
 	rc := RunContext{Repo: "x", RefKind: git.KindBranch, RefName: "feature/x", Commit: "abc1234"}
-	env := cfg.ResolvedEnv(rc)
+	env := cfg.ResolvedEnv(rc, nil)
 	if env["GITMAN_TARGET"] != "" {
 		t.Errorf("expected GITMAN_TARGET to be empty, got %q", env["GITMAN_TARGET"])
 	}

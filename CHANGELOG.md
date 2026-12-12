@@ -5,6 +5,86 @@ Each release's section is also its GitHub release notes.
 
 ## Unreleased
 
+## [1.2.0] - 2026-12-13
+
+Gitman 1.2.0 gives each run its own Docker socket, so containers a build starts
+are capped and cleaned up with the run, and adds instance variables every
+pipeline gets. The activity feeds put a push, its run and its deployment on one
+line, deployments are compared with the ref their target follows now, and
+`gitman doctor` checks the live schema against what the migrations produce. It
+is built with Go 1.27.5 for its standard-library security fixes.
+
+### Added
+
+- Instance variables: environment variables an admin sets once for every
+  pipeline, on the new **Variables** page or with `gitman admin variable`. A
+  pipeline's own `env`, its target's `env` and its secrets override them. A run
+  keeps the values it was created with, and its page lists them.
+- A build step with Docker access talks to the daemon through the run's own
+  socket. Each container it creates is capped to the step's memory, CPU and
+  process limits, and the containers, networks and volumes it creates are
+  removed when the run ends, including after a worker crash. A container that
+  mounts the daemon's socket gets the run's, so tools that start their own
+  containers stay inside the same bounds. Deploy steps keep the daemon's socket.
+- `GITMAN_WORKSPACE_HOST` gives a Docker-enabled step the checkout's path on the
+  host, for the containers it starts to mount.
+- `GITMAN_HOST_MEMORY_MIN_MIB` (default `512`) makes the worker claim no new run,
+  and stop the run it is executing, while the host's available memory is below
+  the floor. A deploy step is left to finish. `0` disables the guard.
+- `gitman doctor` checks that the daemon is reached through a local socket and
+  that a run's socket path fits under the workspaces path.
+- `gitman doctor` compares the live database schema with the one this version's
+  migrations produce, so a column, index or constraint changed by hand is
+  found even when every migration is recorded as applied. A backup's manifest
+  records the schema's fingerprint, and backup and restore warn about a drift.
+- The Workers page lists the deployment targets still owned by a run of a
+  worker that stopped responding, and an admin can release that worker there,
+  as `gitman admin worker release` does.
+
+### Changed
+
+- Removing a container also removes its anonymous volumes, such as those an
+  image's `VOLUME` declares.
+- A push and the run and deployment it started share one line in the activity
+  feeds, instead of three lines that push older activity out of view. A push
+  line on Home leads with the branch or tag, so a narrow panel cuts the
+  person's name rather than the ref.
+- A deployment is compared with the branch or tag its target follows now, not
+  the one it was last deployed from, so a target moved from `develop` to
+  `main` shows how far `main` is ahead.
+- The Runs table shows each commit's subject beside its hash.
+
+### Fixed
+
+- On a phone, a push line's runs no longer overlap its text.
+- The repository page's branch names are no longer cut to a few letters by the
+  Updated column.
+- The Variables page shows a long value whole instead of cutting it off.
+- Retention removes the object quarantine a push leaves behind when its
+  receive-pack is killed, once it is a day old. Git never removes it.
+
+### Security
+
+- Built with Go 1.27.5, which fixes GO-2026-7037, GO-2026-7038, GO-2026-7049,
+  GO-2026-7051 and GO-2026-7052 in `net/http`, `net/http/httputil` and
+  `encoding/json`. The image builder defaults to `golang:1.27.5-alpine`.
+
+### Upgrading
+
+- Gitman's own pipeline now requires `golang:1.27.5-alpine` on the worker
+  host. Load it there before pushing a release tag.
+- Containers a build step starts are now capped to `GITMAN_STEP_MEMORY_MIB`,
+  `GITMAN_STEP_CPUS` and `GITMAN_STEP_PIDS` (2 GiB, 2 CPUs and 256 processes by
+  default). A pipeline that runs a heavy build in a nested container, such as a
+  parallel `make`, may need higher step limits or less parallelism.
+- A worker refuses to start when `DOCKER_HOST` names anything but a local socket,
+  or when its workspaces path is too long for a run's socket; `gitman doctor`
+  reports both.
+- Migration `0003` adds instance variables and an index for deployment
+  comparisons. It runs on start, as before.
+- A database schema changed outside Gitman now fails `gitman doctor`. Undo the
+  change, or restore a backup taken before it.
+
 ## [1.1.1] - 2026-11-24
 
 Gitman 1.1.1 fixes build-cache enforcement when the Docker client has no

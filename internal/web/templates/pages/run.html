@@ -13,6 +13,16 @@
       {{template "region-run-run-steps" .}}
     </nav>
     {{template "region-run-run-results" .}}
+    {{- with $run.Variables}}
+    <details class="panel run-variables">
+      <summary class="panel-header"><h2 class="panel-title">{{template "icon" "code"}}Instance variables <span class="count">{{len .}}</span></h2>{{template "icon" "chevron-down"}}</summary>
+      <dl class="summary">
+        {{- range .}}
+        <div{{if .Overridden}} class="is-overridden"{{end}}><dt>{{.Name}}{{if .Overridden}} <span class="chip">set by the pipeline</span>{{end}}</dt><dd>{{.Value}}</dd></div>
+        {{- end}}
+      </dl>
+    </details>
+    {{- end}}
   </div>
 
   <section class="panel run-output" aria-labelledby="output-title">

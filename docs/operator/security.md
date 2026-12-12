@@ -127,8 +127,9 @@ something a ref rule changes.
 
 By default, step containers have 2 GiB total memory (including swap), two CPUs,
 and 256 PIDs available. The operator can configure these limits; containers
-never pull images automatically. These limits apply to the step container;
-a Docker socket grant can create other containers outside them.
+never pull images automatically. A build step with Docker access gets the run's
+own socket, which applies the same limits to each container the step creates
+(see below).
 
 A step's container has full outbound network access, the same as any
 other container on the host's Docker network: nothing in Gitman isolates
@@ -139,10 +140,27 @@ it is also why `--docker` and, to a lesser extent, unrestricted outbound
 access are only for refs whose pushers are trusted.
 
 `GITMAN_STEP_MEMORY_MIB`, `GITMAN_STEP_CPUS` and `GITMAN_STEP_PIDS` bound the
-step container Gitman starts. They do not bound a `docker build` or any other
-container a socket-enabled step creates: build daemons and child containers run
-outside those limits. Bound those at the Docker level (daemon defaults or build
-resource limits) if a pipeline builds on the worker.
+step container Gitman starts. A container that step creates through Docker is a
+sibling, not a child, so those limits do not reach it on their own. A build
+step with Docker access therefore gets the run's own socket instead of the
+daemon's: the worker serves it from the run's workspace and passes every request
+on to the daemon, except that it labels each container, network and volume the
+step creates with the run, lowers each container's memory, CPU and process
+limits to the step's, and points a container's mount of the daemon's socket at
+the run's. Everything it labelled is removed when the run ends, and by recovery
+after a worker crash. It refuses a request it cannot read rather than pass it
+on unchanged.
+
+A deploy step gets the daemon's socket: its containers are the application's
+and must outlive the run. `docker build` runs inside the daemon and is outside
+the caps on every step. `GITMAN_HOST_MEMORY_MIN_MIB` is the backstop for both:
+below that floor of available memory the worker claims no new run and stops the
+build steps of the run it is executing.
+
+The run's socket bounds accidents; it is not a containment boundary. A step with
+Docker access is root on the host, and a container it starts can mount `/run` or
+`/` and reach the daemon's socket directly. Grant `--docker` only to refs whose
+pushers you would give root on the worker's host.
 
 ## Secrets
 

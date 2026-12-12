@@ -3,11 +3,12 @@ package config
 import "fmt"
 
 const (
-	EnvStepMemoryMiB  = "GITMAN_STEP_MEMORY_MIB"
-	EnvStepCPUs       = "GITMAN_STEP_CPUS"
-	EnvStepPIDs       = "GITMAN_STEP_PIDS"
-	EnvWorkspaceGiB   = "GITMAN_WORKSPACE_GIB"
-	EnvDiskReserveGiB = "GITMAN_DISK_RESERVE_GIB"
+	EnvStepMemoryMiB    = "GITMAN_STEP_MEMORY_MIB"
+	EnvStepCPUs         = "GITMAN_STEP_CPUS"
+	EnvStepPIDs         = "GITMAN_STEP_PIDS"
+	EnvWorkspaceGiB     = "GITMAN_WORKSPACE_GIB"
+	EnvDiskReserveGiB   = "GITMAN_DISK_RESERVE_GIB"
+	EnvHostMemoryMinMiB = "GITMAN_HOST_MEMORY_MIN_MIB"
 )
 
 // Resources describes operator-owned limits, applied to every pipeline.
@@ -20,13 +21,16 @@ func (r Resources) WithDefaults() Resources {
 	}
 	return r
 }
+
 func (r Resources) Validate() error {
 	for _, setting := range []struct {
 		name       string
 		value, max int
 	}{
-		{EnvStepMemoryMiB, r.MemoryMiB, 1048576}, {EnvStepCPUs, r.CPUs, 1024},
-		{EnvStepPIDs, r.PIDs, 1048576}, {EnvWorkspaceGiB, r.WorkspaceGiB, 1048576},
+		{EnvStepMemoryMiB, r.MemoryMiB, 1048576},
+		{EnvStepCPUs, r.CPUs, 1024},
+		{EnvStepPIDs, r.PIDs, 1048576},
+		{EnvWorkspaceGiB, r.WorkspaceGiB, 1048576},
 		{EnvDiskReserveGiB, r.DiskReserveGiB, 1048576},
 	} {
 		if setting.value < 1 || setting.value > setting.max {

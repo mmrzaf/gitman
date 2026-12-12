@@ -258,14 +258,14 @@ func (a *App) buildHomeData(r *http.Request, createForm *form) (homePage, error)
 		comparisons := compareDeploymentTargets(ctx, gitRepo, sourceRefs[repo.ID], byRepo[repo.ID])
 		for _, d := range byRepo[repo.ID] {
 			dep := homeDeployment{Repo: repo.Name, Target: d.Target, Live: d, Comparison: comparisons[d.Target]}
-			if d.SourceName != "" && dep.Comparison.State != "unknown" && dep.Comparison.State != "equal" {
-				dep.SinceURL = compareURL(repo.Name, d.Commit, d.SourceName)
+			if d.FollowsName != "" && dep.Comparison.State != "unknown" && dep.Comparison.State != "equal" {
+				dep.SinceURL = compareURL(repo.Name, d.Commit, d.FollowsName)
 			}
 			dep.Behind = dep.Comparison.Ahead
 			if dep.Behind > 0 {
 				behind = append(behind, attention{
 					Key: fmt.Sprintf("deploy:%s:%s:%s", repo.ID, d.Target, d.Commit), Icon: "compare", URL: dep.SinceURL,
-					Text: fmt.Sprintf("%s: %s is %d commit%s behind %s %s.", repo.Name, d.Target, dep.Behind, plural(dep.Behind), d.SourceKind, d.SourceName),
+					Text: fmt.Sprintf("%s: %s is %d commit%s behind %s %s.", repo.Name, d.Target, dep.Behind, plural(dep.Behind), d.FollowsKind, d.FollowsName),
 				})
 			}
 			page.Deployments = append(page.Deployments, dep)

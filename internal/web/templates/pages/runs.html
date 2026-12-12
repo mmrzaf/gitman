@@ -57,7 +57,7 @@
         <tr>
           <th scope="row" class="table-rowheader"><div class="table-cell"><a class="run-ref" href="/{{$repo.Name}}/runs/{{.Number}}">{{template "status" .Status}}<span>#{{.Number}}</span></a></div></th>
           <td data-label="Branch or tag"><div class="table-cell">{{template "ref" (refModel .RefKind .RefName (refURL $repo.Name .RefName ""))}}</div></td>
-          <td data-label="Commit" class="cell-shrink"><div class="table-cell">{{template "commit" (commitModel $repo.Name .Commit)}}</div></td>
+          <td data-label="Commit" class="cell-truncate"><div class="table-cell run-commit">{{template "commit" (commitModel $repo.Name .Commit)}}{{with index $d.Subjects .Commit}}<span class="run-subject" title="{{.}}">{{.}}</span>{{end}}</div></td>
           <td data-label="Started by"><div class="table-cell"><span class="cluster nowrap">{{if eq .Trigger "push"}}{{template "icon" "push"}}<span class="visually-hidden">Pushed by </span>{{else}}{{template "icon" "play"}}<span class="visually-hidden">Started by </span>{{end}}{{template "person" .Actor}}</span></div></td>
           {{- if $ran}}<td data-label="Duration" class="cell-shrink"><div class="table-cell">{{if .Ran}}{{duration .Took}}{{else}}<span class="muted">—</span>{{end}}</div></td>{{end}}
           {{- if $deployed}}<td data-label="Target" class="cell-shrink"><div class="table-cell">{{if .Deployed}}{{.Target}}{{else}}<span class="muted">—</span>{{end}}</div></td>{{end}}

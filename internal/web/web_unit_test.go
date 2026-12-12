@@ -312,7 +312,7 @@ func TestPartialsRead(t *testing.T) {
 	out := render("feed", map[string]any{"ShowRepo": false, "Entries": []activity.Entry{
 		{Kind: activity.KindPush, RepoName: "w", Actor: "darius", UpdateCount: 3, At: time.Now()},
 	}})
-	if !strings.Contains(out, "</span> pushed 3 refs") {
+	if !strings.Contains(out, "3 refs pushed by <span") {
 		t.Errorf("a push of several refs reads:\n%s", out)
 	}
 

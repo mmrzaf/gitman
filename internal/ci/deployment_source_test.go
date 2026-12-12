@@ -74,3 +74,48 @@ func TestDeploymentRemembersActualSourceAfterRunPruned(t *testing.T) {
 	}
 	check()
 }
+
+// TestLiveDeploymentFollowsTheTargetsCurrentRef: staging was shipped from
+// develop, then the pipeline moved staging to main. The deployment is
+// compared with main from main's first admitted run on, not with develop,
+// and a run refused at creation does not move it.
+func TestLiveDeploymentFollowsTheTargetsCurrentRef(t *testing.T) {
+	ctx := context.Background()
+	db := pgtest.Open(t)
+	seedRepo(t, db, "r1", "demo")
+	svc := NewService(db)
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := db.Pool.Exec(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO workers (id, hostname) VALUES ('w', 'host')`)
+	exec(`INSERT INTO runs (id, repo_id, number, commit_hash, ref_kind, ref_name, trigger, status, target, worker_id, queued_at, started_at, finished_at)
+	      VALUES ('run1', 'r1', 1, repeat('a',40), 'branch', 'develop', 'push', 'passed', 'staging', 'w', now() - interval '3 hours', now() - interval '3 hours', now() - interval '3 hours')`)
+	exec(`INSERT INTO deployments (id, repo_id, target, run_id, version, commit_hash, source_kind, source_name)
+	      VALUES ('dep1', 'r1', 'staging', 'run1', 'aaaaaaaaaaaa', repeat('a',40), 'branch', 'develop')`)
+	follows := func() string {
+		t.Helper()
+		live, err := svc.LiveForRepo(ctx, "r1")
+		if err != nil || len(live) != 1 {
+			t.Fatalf("live=%+v err=%v", live, err)
+		}
+		return string(live[0].FollowsKind) + " " + live[0].FollowsName
+	}
+	if got := follows(); got != "branch develop" {
+		t.Fatalf("before the move, staging follows %q", got)
+	}
+	// A manual run of a ref no rule lets deploy was refused at creation.
+	exec(`INSERT INTO runs (id, repo_id, number, commit_hash, ref_kind, ref_name, trigger, status, target, queued_at, finished_at)
+	      VALUES ('run2', 'r1', 2, repeat('b',40), 'branch', 'experiment', 'manual', 'failed', 'staging', now() - interval '2 hours', now() - interval '2 hours')`)
+	if got := follows(); got != "branch develop" {
+		t.Fatalf("a refused run moved staging to %q", got)
+	}
+	// main's run failed its build, but it was main's: staging follows main.
+	exec(`INSERT INTO runs (id, repo_id, number, commit_hash, ref_kind, ref_name, trigger, status, target, worker_id, queued_at, started_at, finished_at)
+	      VALUES ('run3', 'r1', 3, repeat('c',40), 'branch', 'main', 'push', 'failed', 'staging', 'w', now() - interval '1 hour', now() - interval '1 hour', now() - interval '1 hour')`)
+	if got := follows(); got != "branch main" {
+		t.Fatalf("after the move, staging follows %q", got)
+	}
+}

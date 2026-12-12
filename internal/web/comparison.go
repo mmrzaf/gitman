@@ -72,7 +72,8 @@ func compareDeployments(ctx context.Context, repository *git.Repo, head string, 
 }
 
 // compareDeploymentTargets compares each deployed commit to the current head
-// of the ref that actually produced it. Grouping by source ref avoids a
+// of the ref its target follows now, which is the ref that produced it
+// unless the target has since moved to another. Grouping by ref avoids a
 // separate Git history walk for each target. Deleted refs stay unknown.
 func compareDeploymentTargets(ctx context.Context, repository *git.Repo, refs []reposvc.IndexedRef, deployments []ci.Deployment) map[string]commitComparison {
 	result := make(map[string]commitComparison, len(deployments))
@@ -83,15 +84,15 @@ func compareDeploymentTargets(ctx context.Context, repository *git.Repo, refs []
 	groups := map[string][]ci.Deployment{}
 	for _, deployment := range deployments {
 		result[deployment.Target] = commitComparison{State: "unknown"}
-		if deployment.SourceName == "" {
+		if deployment.FollowsName == "" {
 			result[deployment.Target] = commitComparison{State: "no_source"}
 			continue
 		}
-		key := string(deployment.SourceKind) + "/" + deployment.SourceName
+		key := string(deployment.FollowsKind) + "/" + deployment.FollowsName
 		if heads[key] != "" {
 			groups[key] = append(groups[key], deployment)
 		} else {
-			result[deployment.Target] = commitComparison{State: "missing_ref", Source: deployment.SourceName}
+			result[deployment.Target] = commitComparison{State: "missing_ref", Source: deployment.FollowsName}
 		}
 	}
 

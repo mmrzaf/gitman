@@ -116,13 +116,20 @@ func TestReleaseLostWorkerRefusesLiveWorkerAndFreesItsRun(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := svc.ReleaseLostWorker(ctx, "w1", ""); !errors.Is(err, ErrWorkerAlive) {
+	if _, err := svc.ReleaseLostWorker(ctx, "w1", "", ""); !errors.Is(err, ErrWorkerAlive) {
 		t.Fatalf("released a live worker: %v", err)
+	}
+	if held, err := svc.TargetsHeldByLostWorkers(ctx); err != nil || len(held) != 0 {
+		t.Fatalf("a live worker's target is listed as held: %+v, %v", held, err)
 	}
 	if err := svc.StopWorker(ctx, "w1"); err != nil {
 		t.Fatal(err)
 	}
-	n, err := svc.ReleaseLostWorker(ctx, "w1", "")
+	held, err := svc.TargetsHeldByLostWorkers(ctx)
+	if err != nil || len(held) != 1 || held[0].RepoName != "demo" || held[0].Target != "staging" || held[0].WorkerID != "w1" || held[0].RunNumber != 1 {
+		t.Fatalf("held targets = %+v, %v", held, err)
+	}
+	n, err := svc.ReleaseLostWorker(ctx, "w1", "", "")
 	if err != nil || n != 1 {
 		t.Fatalf("ReleaseLostWorker = %d, %v", n, err)
 	}
@@ -136,6 +143,9 @@ func TestReleaseLostWorkerRefusesLiveWorkerAndFreesItsRun(t *testing.T) {
 	var owner *string
 	if err := db.Q.QueryRow(ctx, `SELECT owner_run_id FROM deployment_targets WHERE repo_id = 'r1' AND target = 'staging'`).Scan(&owner); err != nil {
 		t.Fatal(err)
+	}
+	if held, err := svc.TargetsHeldByLostWorkers(ctx); err != nil || len(held) != 0 {
+		t.Fatalf("a released target is still listed as held: %+v, %v", held, err)
 	}
 	if owner != nil {
 		t.Fatalf("deployment target still owned by %v", *owner)

@@ -16,6 +16,8 @@ bootstrap_admin
 "$BIN" admin repo create --description "Shared Terraform modules for every environment" infrastructure-terraform-modules-shared >/dev/null
 TOKEN=$("$BIN" admin token create --write --repos demo,waiotech darius laptop | awk '/^Token:/ {print $2}')
 "$BIN" admin token create --days 90 --repos demo darius ci-readonly >/dev/null
+"$BIN" admin variable set NPM_CONFIG_REGISTRY https://registry.example.com/npm/ >/dev/null
+"$BIN" admin variable set GOPROXY https://goproxy.example.com,direct >/dev/null
 "$BIN" admin rule set --run --deploy demo branch main >/dev/null
 "$BIN" admin rule set --run --deploy waiotech branch main >/dev/null
 "$BIN" admin rule set --run --deploy --push admins demo tag 'v*' >/dev/null
@@ -101,6 +103,18 @@ for key in DEPLOY_TOKEN SENTRY_DSN; do
     -o /dev/null -w '%{http_code}' "$BASE/demo/settings/secrets")
   [ "$code" = 303 ] || { echo "saving $key answered $code"; exit 1; }
 done
+# A worker lost mid-deploy: its failed run still owns sms-gateway's
+# production target, which the Workers page offers to release.
+psql -d "$DATABASE" -v ON_ERROR_STOP=1 -q <<'SQL'
+INSERT INTO workers (id, hostname, heartbeat_at, readiness_reason) VALUES ('0b5e3c1a-lost-worker', 'build-old', now() - interval '2 hours', 'Heartbeat is stale');
+UPDATE repos SET run_counter = 1 WHERE name = 'sms-gateway';
+INSERT INTO runs (id, repo_id, number, commit_hash, ref_kind, ref_name, trigger, status, reason, target, worker_id, started_at, finished_at)
+  SELECT 'held-run', id, 1, repeat('c', 40), 'branch', 'main', 'manual', 'failed', 'The worker running it stopped responding.', 'production',
+         '0b5e3c1a-lost-worker', now() - interval '2 hours', now() - interval '1 hour' FROM repos WHERE name = 'sms-gateway';
+INSERT INTO steps (id, run_id, index, name, status, type) VALUES ('held-step', 'held-run', 0, 'deploy', 'failed', 'deploy');
+INSERT INTO deployment_targets (repo_id, target, latest_run_number, owner_run_id, owner_step_id)
+  SELECT id, 'production', 1, 'held-run', 'held-step' FROM repos WHERE name = 'sms-gateway';
+SQL
 echo "seeded"
 
 # The commands browser.mjs runs at set moments, quoted for the shell it

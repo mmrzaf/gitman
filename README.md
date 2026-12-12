@@ -120,6 +120,7 @@ Everything is set through the environment.
 | `GITMAN_STEP_PIDS` | `256` | Maximum processes per step container. |
 | `GITMAN_WORKSPACE_GIB` | `10` | Monitored workspace size per run, in GiB. |
 | `GITMAN_DISK_RESERVE_GIB` | `5` | Minimum free space for pushes and worker execution, in GiB. |
+| `GITMAN_HOST_MEMORY_MIN_MIB` | `512` | Available-memory floor; below it the worker claims no new run and stops the running one. `0` disables. |
 | `GITMAN_IMAGE_AUTOMATION` | `off` | `off`, `after-deploy` or `low-disk`; automatic removal of built images only. |
 | `GITMAN_IMAGE_CACHE_ENABLED` | `true` | Enforce the worker's Docker build-cache policy. |
 | `GITMAN_IMAGE_CACHE_KEEP_GIB` | `3` | Build-cache storage cap in GiB; 1–1024. |
@@ -162,10 +163,13 @@ named people; everyone by default); a rule for that specific branch or
 tag overrides it. A new repository is fully usable at once; rules and the
 default push policy only add protection and grant pipeline capabilities.
 
-Allowing Docker hands a pipeline the host's Docker socket, which is root
-on the worker's host: grant it only on refs whose pushers you would give
-that. Containers a step starts through the socket are its own; Gitman
-stops and removes only the step containers it started.
+Allowing Docker hands a pipeline the host's Docker, which is root on the
+worker's host: grant it only on refs whose pushers you would give that. A build
+step talks to the daemon through the run's own socket, so each container it
+starts is capped to the step's limits and everything it creates is removed when
+the run ends. A deploy step talks to the daemon itself: its containers are the
+application's and outlive the run. See
+[Docker access](docs/ci/configuration.md#docker-access).
 
 ## Pipelines
 
@@ -177,7 +181,7 @@ image: docker:29-cli           # every step runs in this image
 docker: true                   # steps use the host's Docker; a ref rule must allow it
 timeout: 20m                   # the whole run; default 30m, at most 24h
 requires:                      # images that must already be on the host
-  - golang:1.27.4-alpine
+  - golang:1.27.5-alpine
   - alpine:3.24
 images:                        # images this pipeline builds, and how many tags to keep
   example-app: {keep: 3}
@@ -206,8 +210,9 @@ steps:
 ```
 
 A pipeline is meant to stay this light: build, check, and deploy. Each
-step is one container; Gitman starts no databases or other services
-next to it, so tests that need them belong in a CI that has them.
+step is one container; Gitman provisions no databases or other services
+next to it. A pipeline with Docker access can start its own, and Gitman
+removes them when the run ends.
 
 - Steps run in order, each in a fresh container with the checked-out
   commit at `/workspace`. The first failing step ends the run; later steps
@@ -215,12 +220,15 @@ next to it, so tests that need them belong in a CI that has them.
 - A run's **target** is the one whose pattern matches the ref most
   specifically. A step with `when: target` runs only when some target
   matched; `when: production` only when that one did.
-- Every step gets these variables, and the matched target's `env` on top
-  of the pipeline's:
+- Every step gets the instance variables an admin set on **Variables**,
+  the pipeline's `env` over them, the matched target's `env` over that, and
+  these:
   - `GITMAN_REPO`, `GITMAN_RUN`, `GITMAN_COMMIT`, `GITMAN_SHORT`;
   - `GITMAN_REF`, `GITMAN_REF_KIND`, `GITMAN_TARGET`;
   - `GITMAN_VERSION`: for a tag, its name made safe as an image tag; for
-    a branch, the commit's first 12 characters.
+    a branch, the commit's first 12 characters;
+  - with `docker: true`, `GITMAN_WORKSPACE_HOST`: the checkout's path on the
+    host, for containers a step starts.
 - Secrets are added when the ref's rule allows them. They never appear on
   a command line, and their values are masked in stored output.
 - Lines of `key=value` appended to the file `$GITMAN_SUMMARY` appear on
@@ -250,6 +258,20 @@ container it starts on the host's Docker:
       docker:29-cli sh -ec "
         sed -i 's#^APP_IMAGE=.*#APP_IMAGE=example-app:$GITMAN_VERSION#' .env
         docker compose up -d"
+```
+
+**Test in another image, against a throwaway database** (`docker: true`).
+`/workspace` exists only in the step's container; a container the step starts
+mounts the checkout by its host path. Gitman removes both containers and the
+network when the run ends, whatever happens in between:
+
+```yaml
+- name: test
+  run: |
+    docker network create "test-$GITMAN_RUN"
+    docker run -d --network "test-$GITMAN_RUN" --name db -e POSTGRES_PASSWORD=test postgres:18-alpine
+    docker run --rm --network "test-$GITMAN_RUN" -v "$GITMAN_WORKSPACE_HOST:/src" -w /src \
+      -e DATABASE_URL=postgres://postgres:test@db/postgres golang:1.27.5-alpine go test ./...
 ```
 
 **Build and push an image to a registry** (a `REGISTRY_TOKEN` secret,
@@ -323,6 +345,7 @@ gitman admin rule set [--push everyone|admins|people] [--people a,b] [--force] [
                       [--run] [--docker] [--secrets] [--deploy] <repo> branch|tag <pattern>
 gitman admin rule delete <repo> branch|tag <pattern>
 gitman admin run cancel <repo> <number>
+gitman admin variable list | set <name> <value> | unset <name>
 gitman admin worker cleanup
 gitman admin images list [--worker ID] [--class required|built|other] [--json]
 gitman admin images missing
@@ -353,7 +376,7 @@ numbered migrations. See [new installation requirements](docs/operator/backups-a
 
 ## Developing
 
-Go 1.27.4 and Git.
+Go 1.27.5 and Git.
 
 ```sh
 go build ./...

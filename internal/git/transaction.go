@@ -5,7 +5,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
+	"time"
 )
 
 const InternalRefs = "refs/gitman/"
@@ -192,9 +196,11 @@ func (r *Repo) ReconcilePins(ctx context.Context, objects, operations []string) 
 // AutoGC lets Git repack when it decides the repository has grown enough.
 // It is separate from ReconcilePins: the caller decides
 // whether to take the repository mutation lock. Retention takes it, so a
-// repack cannot race a push's quarantine migration; a push that arrives
-// during a repack waits for it, while one already holding the lock makes
-// the repack skip this pass.
+// repack never runs while a push writes its refs and receipt; a push that
+// arrives during a repack waits for it, while one already holding the lock
+// makes the repack skip this pass. A push's objects leave Git's quarantine
+// before Gitman's hook runs, and gc keeps unreachable objects for its
+// prune expiry, so objects not yet referenced are not lost either way.
 func (r *Repo) AutoGC(ctx context.Context) error {
 	opts := r.opts()
 	// A repack gets the same long budget as an explicit gc. The default
@@ -203,4 +209,42 @@ func (r *Repo) AutoGC(ctx context.Context) error {
 	opts.timeout = gcTimeout
 	_, err := run(ctx, opts, "gc", "--auto")
 	return err
+}
+
+// staleQuarantineAge is how old an abandoned receive-pack quarantine
+// directory must be before it is removed. A push's request has an hour;
+// a day leaves no doubt that the receive-pack that made it is gone.
+const staleQuarantineAge = 24 * time.Hour
+
+// RemoveStaleQuarantines removes the incoming-* directories receive-pack
+// leaves in the object store when it is killed before it can move or
+// discard a push's objects. Git itself never removes them. The caller
+// holds the repository mutation lock.
+func (r *Repo) RemoveStaleQuarantines(now time.Time) (int, error) {
+	objects := filepath.Join(r.path, "objects")
+	entries, err := os.ReadDir(objects)
+	if err != nil {
+		return 0, fmt.Errorf("read object store: %w", err)
+	}
+	removed := 0
+	for _, entry := range entries {
+		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), "incoming-") {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			return removed, err
+		}
+		if now.Sub(info.ModTime()) < staleQuarantineAge {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(objects, entry.Name())); err != nil {
+			return removed, fmt.Errorf("remove stale quarantine: %w", err)
+		}
+		removed++
+	}
+	return removed, nil
 }

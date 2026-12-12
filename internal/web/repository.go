@@ -187,8 +187,8 @@ func (a *App) repository(w http.ResponseWriter, r *http.Request) error {
 	for _, d := range targets {
 		view := targetView{Deployment: d, Comparison: comparisons[d.Target]}
 		view.Behind = view.Comparison.Ahead
-		if d.SourceName != "" && view.Comparison.State != "unknown" && view.Comparison.State != "equal" {
-			view.SinceURL = compareURL(repo.Name, d.Commit, d.SourceName)
+		if d.FollowsName != "" && view.Comparison.State != "unknown" && view.Comparison.State != "equal" {
+			view.SinceURL = compareURL(repo.Name, d.Commit, d.FollowsName)
 		}
 		page.Targets = append(page.Targets, view)
 	}

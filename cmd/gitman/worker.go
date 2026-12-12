@@ -55,6 +55,9 @@ func runWorker(args []string) error {
 	if err := worker.PrepareWorkspaceRoot(cfg.WorkspacesPath()); err != nil {
 		return err
 	}
+	if err := worker.CheckRunSockets(cfg.WorkspacesPath()); err != nil {
+		return err
+	}
 
 	ciService := ci.NewService(database)
 	docker, err := newDocker(ctx, ciService, "docker")
@@ -65,13 +68,14 @@ func runWorker(args []string) error {
 	store.SetDiskReserve(uint64(cfg.Resources.DiskReserveGiB) << 30)
 	defer store.Close()
 	w := worker.New(worker.Config{
-		WorkspaceRoot:   cfg.WorkspacesPath(),
-		WebURL:          cfg.WebURL,
-		DefaultTimeout:  defaultRunTimeout,
-		Hostname:        hostname,
-		Resources:       cfg.Resources,
-		ImageAutomation: cfg.ImageAutomation,
-		ImageCache:      cfg.ImageCache,
+		WorkspaceRoot:    cfg.WorkspacesPath(),
+		WebURL:           cfg.WebURL,
+		DefaultTimeout:   defaultRunTimeout,
+		Hostname:         hostname,
+		Resources:        cfg.Resources,
+		HostMemoryMinMiB: cfg.HostMemoryMinMiB,
+		ImageAutomation:  cfg.ImageAutomation,
+		ImageCache:       cfg.ImageCache,
 	}, database, ciService, reposvc.NewService(database, store, cfg.SecretKey), docker, log)
 	return w.Run(ctx)
 }

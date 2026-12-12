@@ -1,9 +1,14 @@
 package web
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
+	"time"
+
+	"github.com/mmrzaf/gitman/internal/apperr"
+	"github.com/mmrzaf/gitman/internal/postgres"
 
 	"github.com/mmrzaf/gitman/internal/ci"
 )
@@ -46,6 +51,9 @@ type workersPage struct {
 	Attention []attentionItem
 	Plan      *ci.ImageHost
 	Ops       []ci.ImageOperation
+	// Held are deployment targets owned by runs of workers that stopped
+	// heartbeating, grouped by worker.
+	Held []heldWorker
 
 	Workers, ReadyWorkers int
 	Queued, Blocked       int
@@ -136,8 +144,61 @@ func (a *App) workersView(w http.ResponseWriter, r *http.Request) error {
 	}
 	sort.Slice(page.Unbound, func(i, j int) bool { return page.Unbound[i].Hostname < page.Unbound[j].Hostname })
 
+	held, err := a.ci.TargetsHeldByLostWorkers(ctx)
+	if err != nil {
+		return err
+	}
+	page.Held = groupHeld(held)
+
 	page.Attention = a.runnerAttention(&page, blocks)
 	a.render(w, r, http.StatusOK, "workers", "Workers", page)
+	return nil
+}
+
+// heldWorker is a worker that stopped heartbeating while its runs owned
+// deployment targets.
+type heldWorker struct {
+	ID, Hostname string
+	Heartbeat    time.Time
+	Targets      []ci.HeldTarget
+}
+
+func groupHeld(held []ci.HeldTarget) []heldWorker {
+	var workers []heldWorker
+	for _, target := range held {
+		if n := len(workers); n > 0 && workers[n-1].ID == target.WorkerID {
+			workers[n-1].Targets = append(workers[n-1].Targets, target)
+			continue
+		}
+		workers = append(workers, heldWorker{ID: target.WorkerID, Hostname: target.Hostname, Heartbeat: target.Heartbeat, Targets: []ci.HeldTarget{target}})
+	}
+	return workers
+}
+
+// workerRelease is the operator confirming that a worker which stopped
+// heartbeating is gone with its containers: its runs fail and the
+// deployment targets they own are free. A worker still heartbeating is
+// refused.
+func (a *App) workerRelease(w http.ResponseWriter, r *http.Request) error {
+	if err := parseForm(w, r); err != nil {
+		return err
+	}
+	workerID := r.PathValue("id")
+	released, err := a.ci.ReleaseLostWorker(r.Context(), workerID, "", personFrom(r).ID)
+	switch {
+	case errors.Is(err, postgres.ErrNotFound):
+		return apperr.New(apperr.KindNotFound, "There is no such worker.")
+	case errors.Is(err, ci.ErrWorkerAlive):
+		a.redirect(w, r, workersURL, flashError, "That worker is heartbeating again, so nothing was released. It recovers its own runs.")
+		return nil
+	case err != nil:
+		return err
+	}
+	message := "Released the worker; its deployment targets are free."
+	if released > 0 {
+		message = fmt.Sprintf("Released the worker and %d of its runs; its deployment targets are free.", released)
+	}
+	a.redirect(w, r, workersURL, flashSuccess, message)
 	return nil
 }
 
@@ -145,6 +206,12 @@ func (a *App) workersView(w http.ResponseWriter, r *http.Request) error {
 // a host from staying healthy.
 func (a *App) runnerAttention(page *workersPage, blocks []ci.BlockGroup) []attentionItem {
 	var items []attentionItem
+	for _, worker := range page.Held {
+		for _, target := range worker.Targets {
+			items = append(items, attentionItem{Icon: "warning", URL: "#held-" + worker.ID,
+				Text: fmt.Sprintf("%s %s cannot deploy: run #%d still owns it on %s, which stopped responding.", target.RepoName, target.Target, target.RunNumber, worker.Hostname)})
+		}
+	}
 	sort.Slice(blocks, func(i, j int) bool { return blocks[i].Count > blocks[j].Count })
 	for _, group := range blocks {
 		page.Blocked += group.Count
