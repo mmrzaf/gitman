@@ -65,6 +65,11 @@ func doctorTo(ctx context.Context, out io.Writer) error {
 	checkDataDir(d, cfg)
 	checkDatabase(ctx, d, cfg)
 	checkDocker(ctx, d)
+	if err := worker.CheckRunSockets(cfg.WorkspacesPath()); err != nil {
+		d.fail("run sockets", "%v", err)
+	} else {
+		d.ok("run sockets", "pipelines with Docker access can have their own socket")
+	}
 	checkWarnings(d, cfg)
 	if d.failed {
 		return errDoctorFailed

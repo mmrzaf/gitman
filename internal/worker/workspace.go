@@ -35,6 +35,10 @@ func (ws workspace) source() string  { return filepath.Join(ws.root, "src") }
 func (ws workspace) meta() string    { return filepath.Join(ws.root, "meta") }
 func (ws workspace) summary() string { return filepath.Join(ws.meta(), "summary") }
 
+// proxySocket is the run's Docker socket, beside the mounted directories
+// rather than in them, so no step can replace it.
+func (ws workspace) proxySocket() string { return filepath.Join(ws.root, proxySocketName) }
+
 // createWorkspace makes an empty workspace for a run under root. The
 // directories are world-writable because a step's image may run as any
 // user; a workspace exists only for the one run that owns it.

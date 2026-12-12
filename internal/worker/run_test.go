@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +29,10 @@ type runFixture struct {
 	claim *ci.Claim
 	url   string
 	fake  *fakeDocker
+	// ws and childrenPending are the last execution's workspace and
+	// whether its children were left unconfirmed.
+	ws              workspace
+	childrenPending bool
 }
 
 // newRunFixture creates a repository and queues a run of pipeline at its
@@ -72,7 +77,7 @@ func buildRunFixture(t *testing.T, pipeline, committed, commit string, images ..
 		var err error
 		created, err = svc.CreateTx(ctx, tx, ci.CreateParams{
 			RepoID: "demo", Commit: commit, RefKind: git.KindBranch, RefName: "main",
-			Trigger: ci.TriggerManual, Pipeline: []byte(pipeline), Decision: repo.Decision{AllowDeploy: true},
+			Trigger: ci.TriggerManual, Pipeline: []byte(pipeline), Decision: repo.Decision{AllowDeploy: true, AllowDocker: true},
 		})
 		return err
 	})
@@ -99,10 +104,11 @@ func buildRunFixture(t *testing.T, pipeline, committed, commit string, images ..
 func (f *runFixture) execute(t *testing.T, secrets map[string]string, timeout time.Duration) (ci.Outcome, *ci.RunDetail) {
 	t.Helper()
 	ctx := context.Background()
-	ws, err := createWorkspace(t.TempDir(), f.claim.RunID)
+	ws, err := createWorkspace(shortTempDir(t), f.claim.RunID)
 	if err != nil {
 		t.Fatal(err)
 	}
+	f.ws = ws
 	e := &execution{claim: f.claim, journal: f.svc, docker: f.fake.docker, ws: ws, repoURL: f.url,
 		secrets: secrets, defaultTimeout: timeout, cancelPoll: 50 * time.Millisecond,
 		log: slog.New(slog.NewTextHandler(io.Discard, nil))}
@@ -115,6 +121,7 @@ func (f *runFixture) execute(t *testing.T, secrets map[string]string, timeout ti
 	}
 	f.claim.Deadline = time.Now().Add(timeout)
 	outcome := e.run(ctx)
+	f.childrenPending = e.childrenPending
 	if err := f.svc.Finish(ctx, f.claim.RunID, outcome); err != nil {
 		t.Fatal(err)
 	}
@@ -382,7 +389,7 @@ func TestUnconfirmedCleanupRetainsWorkspaceAndRecoveryNeverReruns(t *testing.T) 
 	w := New(Config{WorkspaceRoot: root, WebURL: "file://" + transport, DefaultTimeout: time.Minute, Resources: resources}, f.db, f.svc, nil, f.fake.docker, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	w.id = "w1"
 	t.Setenv("FAKE_DOCKER_RM_FAIL", "1")
-	outcome := w.execute(t.Context(), f.claim, w.log)
+	outcome, _ := w.execute(t.Context(), f.claim, w.log)
 	if !outcome.RecoveryRequired {
 		t.Fatalf("unconfirmed removal finalized execution: %+v", outcome)
 	}
@@ -464,5 +471,133 @@ func TestLeftoverCleanupPersistsDeploymentBeforeRemoval(t *testing.T) {
 	live, err := f.svc.LiveForRepo(ctx, f.claim.RepoID)
 	if err != nil || len(live) != 1 {
 		t.Fatalf("deployments=%v err=%v", live, err)
+	}
+}
+
+const dockerPipeline = "image: alpine:3.20\ndocker: true\ntargets:\n  production:\n    branch: main\nsteps:\n" +
+	"  - name: build\n    run: echo \"host $GITMAN_WORKSPACE_HOST\"\n" +
+	"  - name: deploy\n    type: deploy\n    when: target\n    run: echo deployed\n"
+
+// TestDockerStepsGetTheRunsSocketAndDeployGetsTheDaemons: a build step's
+// containers are the run's, so it talks through the run's socket; a deploy
+// step creates the application's, so it talks to the daemon itself.
+func TestDockerStepsGetTheRunsSocketAndDeployGetsTheDaemons(t *testing.T) {
+	f := newRunFixture(t, dockerPipeline, "alpine:3.20")
+	outcome, detail := f.execute(t, nil, time.Minute)
+	if outcome.Status != ci.StatusPassed {
+		t.Fatalf("outcome = %+v", outcome)
+	}
+	creates := f.fake.runCalls(t)
+	if len(creates) != 2 {
+		t.Fatalf("created %d step containers, want 2", len(creates))
+	}
+	build, deploy := strings.Join(creates[0], " "), strings.Join(creates[1], " ")
+	if !strings.Contains(build, "--volume "+f.ws.proxySocket()+":/var/run/docker.sock") {
+		t.Errorf("the build step did not get the run's socket: %s", build)
+	}
+	if !strings.Contains(deploy, "--volume /var/run/docker.sock:/var/run/docker.sock") || strings.Contains(deploy, f.ws.proxySocket()) {
+		t.Errorf("the deploy step did not get the daemon's socket: %s", deploy)
+	}
+	if got := stepLog(t, f.svc, detail.Steps[0].ID); got != "host "+f.ws.source()+"\n" {
+		t.Errorf("GITMAN_WORKSPACE_HOST = %q, want the checkout's host path", got)
+	}
+	if _, err := os.Stat(f.ws.proxySocket()); !os.IsNotExist(err) {
+		t.Errorf("the run's socket outlived the run: %v", err)
+	}
+}
+
+func TestPipelinesWithoutDockerGetNoSocketAndNoHostPath(t *testing.T) {
+	f := newRunFixture(t, "image: alpine:3.20\nsteps:\n  - name: build\n    run: echo \"host=${GITMAN_WORKSPACE_HOST:-none}\"\n", "alpine:3.20")
+	_, detail := f.execute(t, nil, time.Minute)
+	if got := stepLog(t, f.svc, detail.Steps[0].ID); got != "host=none\n" {
+		t.Fatalf("output = %q", got)
+	}
+	for _, call := range f.fake.calls(t) {
+		if slices.Contains(call, "label="+childLabel) {
+			t.Fatalf("a run without Docker looked for children: %v", call)
+		}
+	}
+}
+
+// TestRunRemovesOnlyItsOwnChildren: when a run ends, what its steps created
+// goes, and nothing another run or the host's owner created is touched.
+func TestRunRemovesOnlyItsOwnChildren(t *testing.T) {
+	f := newRunFixture(t, dockerPipeline, "alpine:3.20")
+	t.Setenv("FAKE_DOCKER_CHILDREN", "mine "+f.claim.RunID+"\nother other-run\n")
+	t.Setenv("FAKE_DOCKER_NETWORKS", "net-mine "+f.claim.RunID+"\nnet-other other-run\n")
+	t.Setenv("FAKE_DOCKER_VOLUMES", "vol-mine "+f.claim.RunID+"\nvol-other other-run\n")
+	f.execute(t, nil, time.Minute)
+	var removed []string
+	for _, call := range f.fake.calls(t) {
+		if (call[0] == "rm" && len(call) > 2) || ((call[0] == "network" || call[0] == "volume") && call[1] == "rm") {
+			removed = append(removed, call[len(call)-1])
+		}
+		if call[0] == "rm" && !slices.Contains(call, "--volumes") {
+			t.Errorf("a container was removed without its anonymous volumes: %v", call)
+		}
+	}
+	if !slices.Contains(removed, "mine") || !slices.Contains(removed, "net-mine") || !slices.Contains(removed, "vol-mine") {
+		t.Fatalf("the run's own children were not removed: %v", removed)
+	}
+	if slices.Contains(removed, "other") || slices.Contains(removed, "net-other") || slices.Contains(removed, "vol-other") {
+		t.Fatalf("another run's children were removed: %v", removed)
+	}
+	if f.childrenPending {
+		t.Fatal("confirmed removal was reported as pending")
+	}
+}
+
+func TestUnconfirmedChildRemovalKeepsTheWorkspace(t *testing.T) {
+	f := newRunFixture(t, dockerPipeline, "alpine:3.20")
+	t.Setenv("FAKE_DOCKER_NETWORKS", "net-mine "+f.claim.RunID+"\n")
+	t.Setenv("FAKE_DOCKER_NETWORK_RM_FAIL", "1")
+	outcome, _ := f.execute(t, nil, time.Minute)
+	if outcome.Status != ci.StatusPassed {
+		t.Fatalf("a cleanup failure changed the run's outcome: %+v", outcome)
+	}
+	if !f.childrenPending {
+		t.Fatal("an unconfirmed removal was not reported, so the workspace would be deleted under a child")
+	}
+}
+
+func TestLeftoverCleanupRemovesChildrenOfEndedRunsOnly(t *testing.T) {
+	f := newRunFixture(t, "image: alpine:3.20\nsteps:\n  - name: build\n    run: echo build\n", "alpine:3.20")
+	ctx := t.Context()
+	root := shortTempDir(t)
+	if _, err := createWorkspace(root, f.claim.RunID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := createWorkspace(root, "ended-run"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FAKE_DOCKER_CHILDREN", "live-child "+f.claim.RunID+"\nended-child ended-run\n")
+	containers, workspaces, err := RemoveLeftovers(ctx, f.fake.docker, root, f.svc.RunningRunIDs, f.svc.RecoverStepExit, f.svc.ConfirmContainersRemoved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if containers != 1 || workspaces != 1 {
+		t.Fatalf("removed %d containers and %d workspaces, want 1 and 1", containers, workspaces)
+	}
+	for _, call := range f.fake.CallsTo(t, "rm") {
+		if slices.Contains(call, "live-child") {
+			t.Fatal("a running run's child was removed")
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, f.claim.RunID)); err != nil {
+		t.Fatalf("a running run's workspace was removed: %v", err)
+	}
+
+	// A child that cannot be removed keeps its run's workspace.
+	if _, err := createWorkspace(root, "stuck-run"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FAKE_DOCKER_CHILDREN", "")
+	t.Setenv("FAKE_DOCKER_NETWORKS", "net-stuck stuck-run\n")
+	t.Setenv("FAKE_DOCKER_NETWORK_RM_FAIL", "1")
+	if _, _, err := RemoveLeftovers(ctx, f.fake.docker, root, f.svc.RunningRunIDs, f.svc.RecoverStepExit, f.svc.ConfirmContainersRemoved); err == nil {
+		t.Fatal("an unconfirmed child removal was not reported")
+	}
+	if _, err := os.Stat(filepath.Join(root, "stuck-run")); err != nil {
+		t.Fatalf("the workspace of a run whose child could not be removed was deleted: %v", err)
 	}
 }

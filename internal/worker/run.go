@@ -6,12 +6,16 @@ import (
 	"fmt"
 	"log/slog"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/mmrzaf/gitman/internal/ci"
 )
 
 var errTimedOut = errors.New("run timed out")
+
+// childCleanupTimeout bounds removing a run's children after it ends.
+const childCleanupTimeout = 2 * time.Minute
 
 // stopped is the cause a run's context ends with when the run must stop
 // for a reason recorded outside this worker: it was cancelled, or it
@@ -33,6 +37,15 @@ type execution struct {
 	defaultTimeout time.Duration
 	cancelPoll     time.Duration
 	log            *slog.Logger
+	// proxy is the run's own Docker socket, mounted into its non-deploy
+	// steps when the pipeline uses Docker; nil otherwise.
+	proxy *socketProxy
+	// deploying is set while the deploy step runs, so the host-memory
+	// guard lets a deployment finish instead of stopping it half done.
+	deploying atomic.Bool
+	// childrenPending reports that the run's child containers could not
+	// all be confirmed removed; they may still mount the workspace.
+	childrenPending bool
 }
 
 func failed(format string, args ...any) ci.Outcome {
@@ -112,6 +125,23 @@ func (e *execution) run(ctx context.Context) ci.Outcome {
 	env := cfg.ResolvedEnv(rc)
 	env["GITMAN_SUMMARY"] = containerSummary
 
+	if cfg.Docker {
+		// A nested container reaches the checkout through its host path;
+		// /workspace exists only inside the step's own container.
+		env["GITMAN_WORKSPACE_HOST"] = e.ws.source()
+		// The run's own socket is opened before any step, and a run that
+		// cannot have one does not start: falling back to the daemon's
+		// socket would leave its children unbounded and unattributed.
+		upstream, err := daemonSocket()
+		if err == nil {
+			e.proxy, err = newSocketProxy(e.ws.proxySocket(), upstream, e.docker.Socket, c.RunID, e.docker.Instance, e.docker.Resources, e.log)
+		}
+		if err != nil {
+			return e.internalFailure("Could not open the run's Docker socket", err)
+		}
+		defer e.endChildren()
+	}
+
 	outcome := ci.Outcome{Status: ci.StatusPassed}
 	for _, step := range c.Steps {
 		if step.Skipped {
@@ -174,6 +204,27 @@ func (e *execution) run(ctx context.Context) ci.Outcome {
 	return outcome
 }
 
+// endChildren closes the run's Docker socket, so nothing more can be
+// created on its behalf, then removes what its steps created through it.
+// A removal that is not confirmed keeps the workspace, which a child may
+// mount; periodic cleanup finishes the job once the daemon answers.
+func (e *execution) endChildren() {
+	if err := e.proxy.Close(); err != nil {
+		e.log.Warn("could not close the run's Docker socket", "run", e.claim.RunID, "error", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), childCleanupTimeout)
+	defer cancel()
+	removed, err := e.docker.removeRunChildren(ctx, e.claim.RunID)
+	if err != nil {
+		e.childrenPending = true
+		e.log.Warn("could not remove the run's child containers; periodic cleanup will retry", "run", e.claim.RunID, "error", err)
+		return
+	}
+	if removed > 0 {
+		e.log.Info("removed the run's child containers", "run", e.claim.RunID, "containers", removed)
+	}
+}
+
 // interrupted reports how the run ends when runCtx has ended — cancelled,
 // timed out, or the worker shutting down — with during saying what the
 // run was doing, and ok false while it is still going.
@@ -189,6 +240,8 @@ func interrupted(runCtx, workerCtx context.Context, timeout time.Duration, durin
 		return failed("The run passed its %s timeout %s.", timeout, during), true
 	case errors.Is(cause, errDiskBudget):
 		return failed("The run exceeded its configured workspace budget or the host's disk reserve."), true
+	case errors.Is(cause, errHostMemory):
+		return failed("The run was stopped because the host's available memory fell below the worker's reserve."), true
 	case workerCtx.Err() != nil:
 		return failed("The worker was shut down %s.", during), true
 	}
@@ -198,7 +251,8 @@ func interrupted(runCtx, workerCtx context.Context, timeout time.Duration, durin
 // runStep runs one step and reports its status. A non-nil outcome ends
 // the run with it.
 func (e *execution) runStep(runCtx, workerCtx, record context.Context, step ci.ClaimedStep, cfg *ci.Config,
-	env map[string]string, masker *secretMasker, timeout time.Duration) (*ci.Outcome, ci.StepStatus, *int) {
+	env map[string]string, masker *secretMasker, timeout time.Duration,
+) (*ci.Outcome, ci.StepStatus, *int) {
 	c := e.claim
 	logs := newLogWriter(record, func(ctx context.Context, sequence int, content string) error {
 		return e.journal.AppendLog(ctx, c.RunID, step.ID, sequence, content)
@@ -250,6 +304,20 @@ func (e *execution) runStep(runCtx, workerCtx, record context.Context, step ci.C
 			}
 		}
 	}
+	// A deploy step creates the application's containers, which outlive
+	// the run with the limits their own configuration gives them, so it
+	// talks to the daemon directly. Every other step gets the run's socket.
+	socket := ""
+	if cfg.Docker {
+		socket = e.proxy.path
+		if step.Type == ci.StepDeploy {
+			socket = e.docker.Socket
+		}
+	}
+	if step.Type == ci.StepDeploy {
+		e.deploying.Store(true)
+		defer e.deploying.Store(false)
+	}
 	code, err := e.docker.Run(runCtx, containerSpec{
 		Name: name,
 		Created: func(ctx context.Context, containerID string) error {
@@ -262,7 +330,7 @@ func (e *execution) runStep(runCtx, workerCtx, record context.Context, step ci.C
 		Meta:         e.ws.meta(),
 		Env:          env,
 		Secrets:      e.secrets,
-		DockerSocket: cfg.Docker,
+		DockerSocket: socket,
 	}, logs)
 
 	var uncertain *TerminationUnknown
@@ -284,6 +352,10 @@ func (e *execution) runStep(runCtx, workerCtx, record context.Context, step ci.C
 	case err != nil && errors.Is(cause, errDiskBudget):
 		logs.note("stopped: workspace budget or disk reserve exceeded")
 		o := failed("The run exceeded its configured workspace budget or the host's disk reserve.")
+		return &o, ci.StepFailed, nil
+	case err != nil && errors.Is(cause, errHostMemory):
+		logs.note("stopped: host memory reserve exceeded")
+		o := failed("The run was stopped because the host's available memory fell below the worker's reserve.")
 		return &o, ci.StepFailed, nil
 	case err != nil && workerCtx.Err() != nil:
 		logs.note("stopped: the worker was shut down")

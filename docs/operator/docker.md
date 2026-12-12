@@ -36,10 +36,13 @@ Scale workers with `docker compose up -d --scale worker=3`.
 
 Every worker controls the host Docker socket and is root-equivalent on that
 host. Pipeline images and required images must already be present there;
-Gitman never pulls them. Ordinary step limits apply to the step container,
-not containers a socket-enabled step creates. The data path is mounted at
-the identical absolute path inside and outside the worker because step
-containers bind-mount workspaces by host path.
+Gitman never pulls them. Step limits apply to the step container and, through
+the run's own Docker socket, to each container a build step creates; those are
+removed when the run ends. Deploy steps get the daemon's socket. The data path
+is mounted at the identical absolute path inside and outside the worker because
+step containers bind-mount workspaces, and the run's socket, by host path. A
+run's socket lives in its workspace, so the workspaces path plus 49 bytes must
+fit in a socket path's 107; `gitman doctor` and the worker check this at start.
 
 The worker gets an explicit environment rather than the whole `.env`, so the
 database password variable is not handed to a root process that also holds the

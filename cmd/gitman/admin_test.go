@@ -129,9 +129,16 @@ func TestAdminWorkerCleanupFailsLostRunsBeforeRemovingLeftovers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// One listing of step containers and one of their children, both
+	// only this instance's.
 	ps := fake.CallsTo(t, "ps")
-	if len(ps) != 1 || !slices.Contains(ps[0], "label=gitman.instance="+instance) {
-		t.Errorf("ps calls = %q; want one, filtered to this instance's containers", ps)
+	if len(ps) != 2 || !slices.Contains(ps[0], "label=gitman.run") || !slices.Contains(ps[1], "label=gitman.child") {
+		t.Errorf("ps calls = %q; want the step containers, then the children", ps)
+	}
+	for _, call := range ps {
+		if !slices.Contains(call, "label=gitman.instance="+instance) {
+			t.Errorf("ps call %q is not filtered to this instance", call)
+		}
 	}
 	if rm := fake.CallsTo(t, "rm"); len(rm) != 1 || rm[0][len(rm[0])-1] != "c1" {
 		t.Errorf("rm calls = %q; want c1 removed", rm)

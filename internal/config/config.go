@@ -73,6 +73,10 @@ func (c ImageCache) OlderThanHours() int {
 // Config holds every setting Gitman reads from its environment.
 type Config struct {
 	Resources Resources
+	// HostMemoryMinMiB is the available-memory floor below which a worker
+	// refuses new runs and stops the run it is executing. Zero disables
+	// the guard.
+	HostMemoryMinMiB int
 	// DatabaseURL is a postgres:// or postgresql:// connection URL.
 	// PostgreSQL is Gitman's only store.
 	DatabaseURL string
@@ -222,10 +226,15 @@ func Load() (*Config, error) {
 		fallback int
 		dst      *int
 	}{
-		{EnvStepMemoryMiB, 2048, &cfg.Resources.MemoryMiB}, {EnvStepCPUs, 2, &cfg.Resources.CPUs},
-		{EnvStepPIDs, 256, &cfg.Resources.PIDs}, {EnvWorkspaceGiB, 10, &cfg.Resources.WorkspaceGiB}, {EnvDiskReserveGiB, 5, &cfg.Resources.DiskReserveGiB},
-		{EnvLogRetentionDays, 30, &cfg.Retention.Logs}, {EnvRunRetentionDays, 90, &cfg.Retention.Runs},
-		{EnvAuditRetentionDays, 365, &cfg.Retention.Audit}, {EnvDeploymentRetentionDays, 365, &cfg.Retention.Deployments},
+		{EnvStepMemoryMiB, 2048, &cfg.Resources.MemoryMiB},
+		{EnvStepCPUs, 2, &cfg.Resources.CPUs},
+		{EnvStepPIDs, 256, &cfg.Resources.PIDs},
+		{EnvWorkspaceGiB, 10, &cfg.Resources.WorkspaceGiB},
+		{EnvDiskReserveGiB, 5, &cfg.Resources.DiskReserveGiB},
+		{EnvLogRetentionDays, 30, &cfg.Retention.Logs},
+		{EnvRunRetentionDays, 90, &cfg.Retention.Runs},
+		{EnvAuditRetentionDays, 365, &cfg.Retention.Audit},
+		{EnvDeploymentRetentionDays, 365, &cfg.Retention.Deployments},
 	} {
 		if *setting.dst, err = getEnvInt(setting.name, setting.fallback); err != nil {
 			return nil, err
@@ -238,6 +247,9 @@ func Load() (*Config, error) {
 	}
 	cfg.TrustedProxies = proxies
 
+	if cfg.HostMemoryMinMiB, err = getEnvInt(EnvHostMemoryMinMiB, 512); err != nil {
+		return nil, err
+	}
 	if err := cfg.Resources.Validate(); err != nil {
 		return nil, err
 	}
@@ -263,6 +275,9 @@ func (c *Config) Validate() error {
 	}
 	if err := c.Resources.Validate(); err != nil {
 		return err
+	}
+	if c.HostMemoryMinMiB < 0 || c.HostMemoryMinMiB > 1048576 {
+		return fmt.Errorf("%s must be between 0 and 1048576", EnvHostMemoryMinMiB)
 	}
 	if c.DatabaseURL == "" {
 		return fmt.Errorf("%s is required", EnvDatabaseURL)
@@ -305,8 +320,10 @@ func (c *Config) Validate() error {
 		name string
 		days int
 	}{
-		{EnvLogRetentionDays, c.Retention.Logs}, {EnvRunRetentionDays, c.Retention.Runs},
-		{EnvAuditRetentionDays, c.Retention.Audit}, {EnvDeploymentRetentionDays, c.Retention.Deployments},
+		{EnvLogRetentionDays, c.Retention.Logs},
+		{EnvRunRetentionDays, c.Retention.Runs},
+		{EnvAuditRetentionDays, c.Retention.Audit},
+		{EnvDeploymentRetentionDays, c.Retention.Deployments},
 	} {
 		if setting.days < 1 || setting.days > 36500 {
 			return fmt.Errorf("%s must be between 1 and 36500 days", setting.name)

@@ -2,13 +2,14 @@ package worker
 
 import (
 	"context"
-	"github.com/mmrzaf/gitman/internal/config"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mmrzaf/gitman/internal/config"
 )
 
 func testSpec(t *testing.T, script string) containerSpec {
@@ -56,15 +57,15 @@ func TestRunPassesEnvironmentAndKeepsSecretsOffTheCommandLine(t *testing.T) {
 	}
 }
 
-func TestRunMountsTheSocketOnlyWhenAllowed(t *testing.T) {
+func TestRunMountsTheSocketItIsGiven(t *testing.T) {
 	fake := newFakeDocker(t)
 	spec := testSpec(t, "true")
-	spec.DockerSocket = true
+	spec.DockerSocket = "/srv/gitman/workspaces/run/docker.sock"
 	if code, err := fake.docker.Run(context.Background(), spec, &strings.Builder{}); err != nil || code != 0 {
 		t.Fatalf("Run = %d, %v", code, err)
 	}
-	if !strings.Contains(strings.Join(fake.runCalls(t)[0], " "), "--volume /var/run/docker.sock:/var/run/docker.sock") {
-		t.Fatal("the Docker socket was not mounted")
+	if !strings.Contains(strings.Join(fake.runCalls(t)[0], " "), "--volume /srv/gitman/workspaces/run/docker.sock:/var/run/docker.sock") {
+		t.Fatal("the run's Docker socket was not mounted")
 	}
 }
 
@@ -226,9 +227,11 @@ func TestRemoveLeftovers(t *testing.T) {
 // TestRunArgsEndOptionsBeforeTheImage keeps the image a positional
 // argument whatever it says: every option comes before "--".
 func TestRunArgsEndOptionsBeforeTheImage(t *testing.T) {
-	spec := containerSpec{Name: "gitman-r-0", RunID: "r", Image: "alpine:3.20", Script: "true",
-		Source: "/w/src", Meta: "/w/meta", Env: map[string]string{"A": "1"}, Secrets: map[string]string{"S": "x"}}
-	args := spec.args("/var/run/docker.sock", "instance")
+	spec := containerSpec{
+		Name: "gitman-r-0", RunID: "r", Image: "alpine:3.20", Script: "true",
+		Source: "/w/src", Meta: "/w/meta", Env: map[string]string{"A": "1"}, Secrets: map[string]string{"S": "x"},
+	}
+	args := spec.args("instance")
 	i := slices.Index(args, "--")
 	if i < 0 || i+1 >= len(args) || args[i+1] != spec.Image || slices.Index(args[i+1:], "--") >= 0 {
 		t.Fatalf("args = %q; want every option, then --, then the image", args)

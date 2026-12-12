@@ -82,9 +82,12 @@ type containerSpec struct {
 	// line. Secrets are never on a command line, which other users of
 	// the host can read: they reach the container through the client's
 	// own environment. A secret named like an ordinary variable wins.
-	Env          map[string]string
-	Secrets      map[string]string
-	DockerSocket bool
+	Env     map[string]string
+	Secrets map[string]string
+	// DockerSocket is the host socket mounted at /var/run/docker.sock:
+	// the run's own for most steps, the daemon's for a deploy step, and
+	// empty for a pipeline without Docker access.
+	DockerSocket string
 	// Created persists the daemon ID before the container can start.
 	Created func(context.Context, string) error
 }
@@ -92,9 +95,10 @@ type containerSpec struct {
 // args is the "docker run" command line for spec. MKNOD is dropped: the
 // workspace is a host directory the worker reads as root afterwards, and
 // a step must not be able to leave a device node there.
-func (spec containerSpec) args(socket, instance string) []string {
+func (spec containerSpec) args(instance string) []string {
 	resources := spec.Resources.WithDefaults()
-	args := []string{"create", "--name", spec.Name,
+	args := []string{
+		"create", "--name", spec.Name,
 		"--label", runLabel + "=" + spec.RunID,
 		"--label", instanceLabel + "=" + instance,
 		"--cap-drop", "MKNOD",
@@ -103,8 +107,8 @@ func (spec containerSpec) args(socket, instance string) []string {
 		"--volume", spec.Source + ":" + containerSource,
 		"--volume", spec.Meta + ":" + containerMeta,
 	}
-	if spec.DockerSocket {
-		args = append(args, "--volume", socket+":/var/run/docker.sock")
+	if spec.DockerSocket != "" {
+		args = append(args, "--volume", spec.DockerSocket+":/var/run/docker.sock")
 	}
 	for _, key := range sortedKeys(spec.Env) {
 		if _, secret := spec.Secrets[key]; !secret {
@@ -229,7 +233,7 @@ func (d *Docker) state(ctx context.Context, name string) (*containerState, error
 func (d *Docker) Run(ctx context.Context, spec containerSpec, out io.Writer) (int, error) {
 	create, stopCreate := context.WithTimeout(ctx, 10*time.Second)
 	spec.Resources = d.Resources
-	cmd := d.command(create, spec.args(d.Socket, d.Instance)...)
+	cmd := d.command(create, spec.args(d.Instance)...)
 	cmd.Env = os.Environ()
 	for _, key := range sortedKeys(spec.Secrets) {
 		cmd.Env = append(cmd.Env, key+"="+spec.Secrets[key])
@@ -325,7 +329,9 @@ func (d *Docker) runContainers(ctx context.Context) (map[string]string, error) {
 func (d *Docker) removeContainer(ctx context.Context, containerID string) error {
 	ctx, cancel := context.WithTimeout(ctx, removeTimeout)
 	defer cancel()
-	out, err := d.command(ctx, "rm", "--force", containerID).CombinedOutput()
+	// --volumes takes the container's anonymous volumes with it, such as
+	// those an image's VOLUME declares; named volumes are never removed.
+	out, err := d.command(ctx, "rm", "--force", "--volumes", containerID).CombinedOutput()
 	if err != nil {
 		// Not found is a confirmed absence. A daemon connection failure or lost
 		// reply is not, and must never authorize deleting a mounted workspace.

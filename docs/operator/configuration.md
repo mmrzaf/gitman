@@ -24,6 +24,7 @@ config file. `web` and `worker` read the same settings.
 | `GITMAN_STEP_PIDS` | `256` | Maximum processes per step container. |
 | `GITMAN_WORKSPACE_GIB` | `10` | Monitored workspace size per run, in GiB. |
 | `GITMAN_DISK_RESERVE_GIB` | `5` | Minimum free space for pushes and worker execution, in GiB. Also the base of the low-disk image automation threshold (plus 2 GiB). |
+| `GITMAN_HOST_MEMORY_MIN_MIB` | `512` | Available-memory floor, in MiB. A worker below it claims no new run, and stops the run it is executing. `0` disables the guard. Set it with headroom for the host's other services; the kernel's `MemAvailable` includes page cache the host can reclaim. |
 | `GITMAN_IMAGE_AUTOMATION` | `off` | `off`, `after-deploy` or `low-disk`. Controls automatic removal of built images only. |
 | `GITMAN_IMAGE_CACHE_ENABLED` | `true` | Enforce the worker's Docker build-cache policy. Turning it off leaves the cache to the operator and the daemon. |
 | `GITMAN_IMAGE_CACHE_KEEP_GIB` | `3` | Build-cache storage cap in GiB; 1–1024. |

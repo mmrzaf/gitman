@@ -25,7 +25,11 @@ import (
 //     environment, as the real client does.
 //   - rm --force NAME: kills the step started under that name, the way
 //     removing a container ends the client attached to it.
-//   - ps: prints FAKE_DOCKER_PS.
+//   - ps: prints FAKE_DOCKER_PS, or FAKE_DOCKER_CHILDREN when it is
+//     filtered on the child label.
+//   - volume ls: prints FAKE_DOCKER_VOLUMES; volume rm succeeds.
+//   - network ls: prints FAKE_DOCKER_NETWORKS; network rm succeeds unless
+//     FAKE_DOCKER_NETWORK_RM_FAIL is set.
 //
 // FAKE_DOCKER_DOWN makes every command fail the way the real client does
 // when its daemon is unreachable. FAKE_DOCKER_HANG names a command
@@ -80,11 +84,19 @@ image)
 	echo "Error: No such image: $wanted" >&2; exit 1 ;;
 ps)
  if [ "$2" = -aq ]; then printf '%s\n' "$FAKE_DOCKER_CONTAINER_IDS"; exit 0; fi
+ case " $* " in *" label=gitman.child "*) printf '%s' "$FAKE_DOCKER_CHILDREN"; exit 0 ;; esac
  full=0
  for arg in "$@"; do [ "$arg" != --no-trunc ] || full=1; done
  if [ "$full" = 1 ]; then printf '%s' "$FAKE_DOCKER_PS"
  else printf '%s' "$FAKE_DOCKER_PS" | awk '{ if (length($1) == 64) $1=substr($1,1,12); print }'
  fi
+ exit 0 ;;
+volume)
+ if [ "$2" = ls ]; then printf '%s' "$FAKE_DOCKER_VOLUMES"; fi
+ exit 0 ;;
+network)
+ if [ "$2" = ls ]; then printf '%s' "$FAKE_DOCKER_NETWORKS"; fi
+ if [ "$2" = rm ] && [ -n "$FAKE_DOCKER_NETWORK_RM_FAIL" ]; then echo "error while removing network: network has active endpoints" >&2; exit 1; fi
  exit 0 ;;
 container)
  printf '%s\n' "$FAKE_DOCKER_CONTAINER_IMAGES"
@@ -109,11 +121,12 @@ kill)
  exit 0 ;;
 rm)
  if [ -n "$FAKE_DOCKER_RM_FAIL" ]; then echo "daemon unavailable" >&2; exit 1; fi
- if [ -f "$dir/pid-$3" ]; then
-  pid=$(cat "$dir/pid-$3")
+ eval "name=\${$#}"
+ if [ -f "$dir/pid-$name" ]; then
+  pid=$(cat "$dir/pid-$name")
   kill -9 $(ps -o pid= --ppid "$pid") "$pid" 2>/dev/null
  fi
- rm -f "$dir/config-$3" "$dir/exit-$3" "$dir/pid-$3"
+ rm -f "$dir/config-$name" "$dir/exit-$name" "$dir/pid-$name"
  exit 0 ;;
 inspect)
  eval "name=\${$#}"
@@ -195,6 +208,10 @@ func New(t testing.TB, images ...string) *Fake {
 	t.Setenv("FAKE_DOCKER_DIR", dir)
 	t.Setenv("FAKE_DOCKER_IMAGES", strings.Join(images, " "))
 	t.Setenv("FAKE_DOCKER_PS", "")
+	t.Setenv("FAKE_DOCKER_CHILDREN", "")
+	t.Setenv("FAKE_DOCKER_NETWORKS", "")
+	t.Setenv("FAKE_DOCKER_VOLUMES", "")
+	t.Setenv("FAKE_DOCKER_NETWORK_RM_FAIL", "")
 	t.Setenv("FAKE_DOCKER_DOWN", "")
 	t.Setenv("FAKE_DOCKER_HANG", "")
 	t.Setenv("FAKE_DOCKER_RM_FAIL", "")

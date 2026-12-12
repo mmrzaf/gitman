@@ -78,6 +78,10 @@ type Config struct {
 	// DefaultTimeout bounds a run whose pipeline sets no timeout.
 	DefaultTimeout time.Duration
 	Hostname       string
+	// HostMemoryMinMiB is the available-memory floor below which the
+	// worker refuses new runs and stops the run it is executing. Zero
+	// disables the guard.
+	HostMemoryMinMiB int
 	// ImageAutomation is off, after-deploy or low-disk.
 	ImageAutomation string
 	// ImageCache is the build-cache policy this worker enforces.
@@ -230,6 +234,11 @@ func (w *Worker) drain(ctx context.Context) {
 			w.log.Warn("disk reserve unavailable", "error", err)
 			return
 		}
+		if err := checkHostMemory(meminfoPath, w.cfg.HostMemoryMinMiB); err != nil {
+			_ = w.ci.SetWorkerReadiness(ctx, w.id, false, "Available memory is below the configured reserve", nil)
+			w.log.Warn("host memory reserve unavailable", "error", err)
+			return
+		}
 		images, err := w.docker.Images(ctx)
 		if err != nil {
 			_ = w.ci.SetWorkerReadiness(ctx, w.id, false, "Image inventory is unavailable", nil)
@@ -281,14 +290,17 @@ func (w *Worker) handle(ctx context.Context, claim *ci.Claim, releaseHost func()
 	log := w.log.With("repo", claim.RepoName, "run", claim.Number)
 	log.Info("run started")
 
-	outcome := w.execute(ctx, claim, log)
+	outcome, childrenPending := w.execute(ctx, claim, log)
 	if outcome.RecoveryRequired {
 		return
 	}
 	if w.finish(ctx, claim.RunID, outcome, log) {
-		// Preserve the workspace until the complete execution outcome is durable.
-		if err := os.RemoveAll(filepath.Join(w.cfg.WorkspaceRoot, claim.RunID)); err != nil {
-			log.Warn("could not remove the finished run's workspace", "error", err)
+		// Preserve the workspace until the complete execution outcome is
+		// durable, and while a child container may still mount it.
+		if !childrenPending {
+			if err := os.RemoveAll(filepath.Join(w.cfg.WorkspaceRoot, claim.RunID)); err != nil {
+				log.Warn("could not remove the finished run's workspace", "error", err)
+			}
 		}
 		log.Info("run finished", "status", outcome.Status, "duration", time.Since(start).Round(time.Second))
 		// afterRun takes the exclusive side of the host lock for cache and
@@ -368,7 +380,10 @@ func (w *Worker) finish(ctx context.Context, runID string, outcome ci.Outcome, l
 	}
 }
 
-func (w *Worker) execute(ctx context.Context, claim *ci.Claim, log *slog.Logger) ci.Outcome {
+// execute runs the claim. childrenPending reports that containers the run
+// created through its Docker socket could not all be removed, so its
+// workspace must stay until periodic cleanup has removed them.
+func (w *Worker) execute(ctx context.Context, claim *ci.Claim, log *slog.Logger) (outcome ci.Outcome, childrenPending bool) {
 	ctx, stop := context.WithDeadlineCause(ctx, claim.Deadline, errTimedOut)
 	defer stop()
 	e := &execution{
@@ -385,7 +400,7 @@ func (w *Worker) execute(ctx context.Context, claim *ci.Claim, log *slog.Logger)
 	if err != nil || !locked {
 		o := e.internalFailure("Could not reserve exclusive execution ownership", errors.Join(err, errors.New("execution lock unavailable")))
 		o.RecoveryRequired = true
-		return o
+		return o, false
 	}
 	defer unlock()
 	// The worker took the shared host lock before claiming this run; image
@@ -395,13 +410,13 @@ func (w *Worker) execute(ctx context.Context, claim *ci.Claim, log *slog.Logger)
 		secrets, err := w.repos.RunSecrets(read, claim.RepoID)
 		stopRead()
 		if err != nil {
-			return e.internalFailure("Could not read the repository's secrets", err)
+			return e.internalFailure("Could not read the repository's secrets", err), false
 		}
 		e.secrets = secrets
 	}
 	ws, err := createWorkspace(w.cfg.WorkspaceRoot, claim.RunID)
 	if err != nil {
-		return e.internalFailure("Could not prepare the run's workspace", err)
+		return e.internalFailure("Could not prepare the run's workspace", err), false
 	}
 	e.ws = ws
 	diskCtx, stopDisk := context.WithCancelCause(ctx)
@@ -410,8 +425,14 @@ func (w *Worker) execute(ctx context.Context, claim *ci.Claim, log *slog.Logger)
 		defer close(diskDone)
 		monitorDisk(diskCtx, ws.root, w.cfg.WorkspaceRoot, w.cfg.Resources, stopDisk)
 	}()
-	defer func() { stopDisk(nil); <-diskDone }()
-	return e.run(diskCtx)
+	hostDone := make(chan struct{})
+	go func() {
+		defer close(hostDone)
+		monitorHostMemory(diskCtx, w.cfg.HostMemoryMinMiB, e.deploying.Load, stopDisk)
+	}()
+	defer func() { stopDisk(nil); <-diskDone; <-hostDone }()
+	outcome = e.run(diskCtx)
+	return outcome, e.childrenPending
 }
 
 // heartbeat reports the worker alive, and fails runs of workers that are
@@ -527,6 +548,10 @@ func RemoveLeftovers(ctx context.Context, docker *Docker, workspaceRoot string,
 	if err != nil {
 		return 0, 0, err
 	}
+	children, err := docker.listRunChildren(ctx)
+	if err != nil {
+		return 0, 0, err
+	}
 	dirs, err := workspaceRuns(workspaceRoot)
 	if err != nil {
 		return 0, 0, err
@@ -544,6 +569,9 @@ func RemoveLeftovers(ctx context.Context, docker *Docker, workspaceRoot string,
 		listedRuns[runID] = true
 	}
 	for _, runID := range dirs {
+		listedRuns[runID] = true
+	}
+	for runID := range children.runs() {
 		listedRuns[runID] = true
 	}
 	for runID := range listedRuns {
@@ -582,6 +610,23 @@ func RemoveLeftovers(ctx context.Context, docker *Docker, workspaceRoot string,
 			continue
 		}
 		containers++
+	}
+	// Children of an ended run go before its workspace, which they may
+	// mount through GITMAN_WORKSPACE_HOST. One that cannot be removed
+	// keeps the workspace for the next pass.
+	ended := map[string]bool{}
+	for runID := range listedRuns {
+		if !blocked[runID] {
+			ended[runID] = true
+		}
+	}
+	removedChildren, err := docker.removeChildren(ctx, children, ended)
+	containers += removedChildren
+	if err != nil {
+		errs = append(errs, err)
+		for runID := range children.runs() {
+			blocked[runID] = true
+		}
 	}
 	for runID := range listedRuns {
 		if blocked[runID] {
@@ -655,6 +700,10 @@ func (w *Worker) recoverExecutions(ctx context.Context) bool {
 			if err := w.ci.ContainerRemoved(ctx, run.ID, name); err != nil {
 				return false
 			}
+		}
+		if _, err := w.docker.removeRunChildren(ctx, run.ID); err != nil {
+			w.log.Warn("removal of the interrupted run's child containers pending", "run", run.ID, "error", err)
+			return false
 		}
 		if err := os.RemoveAll(filepath.Join(w.cfg.WorkspaceRoot, run.ID)); err != nil {
 			w.log.Warn("could not remove recovered workspace", "run", run.ID, "error", err)
