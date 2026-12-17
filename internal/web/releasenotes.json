@@ -1,6 +1,18 @@
 {
   "releases": [
     {
+      "version": "1.3.1",
+      "releasedOn": "2026-12-17",
+      "items": [
+        "The Workers page counts only images a run can still need: branch heads, each repository's newest tags, and what is deployed now. Base images of past releases no longer show as missing.",
+        "The Workers page names each Docker host as Docker does, counts every host's build cache, and says when a host does not trim it.",
+        "The Workers and Operations pages name operations, hosts and repositories instead of showing internal kinds and IDs.",
+        "A run whose worker was stopped before it finished says so, instead of saying the worker stopped responding.",
+        "The Branches and Tags tables call their run column Run at head: it is the run of the ref's current commit.",
+        "gitman --help lists the commands, and gitman wait prints a run's address and outcome once each."
+      ]
+    },
+    {
       "version": "1.3.0",
       "releasedOn": "2026-12-17",
       "items": [

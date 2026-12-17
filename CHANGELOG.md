@@ -3,7 +3,12 @@
 What changed in each release, for the people who run Gitman. Newest first.
 Each release's section is also its GitHub release notes.
 
-## Unreleased
+## [1.3.1] - 2026-12-17
+
+Gitman 1.3.1 makes the Workers page tell the truth about a host: which images
+runs can still need, how much build cache it holds and whether it is trimmed,
+and the host's real name. Operations, lost runs and the terminal commands read
+more plainly.
 
 ### Changed
 
