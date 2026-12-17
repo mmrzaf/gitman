@@ -35,6 +35,9 @@ const (
 	// depends on, such as the database, could not be reached quickly
 	// enough — worth trying again, unlike the other kinds.
 	KindUnavailable
+	// KindUnauthenticated is a request whose credentials did not
+	// authenticate: an access token that is invalid, expired or revoked.
+	KindUnauthenticated
 )
 
 type appError struct {

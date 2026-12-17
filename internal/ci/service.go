@@ -40,11 +40,12 @@ func (s *Service) LatestHeadRunPerRef(ctx context.Context, repoID string) (map[s
 	return selectLatestHeadRunPerRef(ctx, s.db.Q, repoID)
 }
 
-// RunsForRepo returns a page of a repository's runs, newest first. before,
-// when nonzero, limits it to runs numbered lower than it, for paging
-// backward through history.
-func (s *Service) RunsForRepo(ctx context.Context, repoID string, before int64, limit int) ([]Summary, error) {
-	return selectRunsForRepo(ctx, s.db.Q, repoID, before, limit)
+// RunsForRepo returns a page of a repository's runs, newest first. commit,
+// when not empty, limits it to the runs of that commit; before, when
+// nonzero, to runs numbered lower than it, for paging backward through
+// history.
+func (s *Service) RunsForRepo(ctx context.Context, repoID, commit string, before int64, limit int) ([]Summary, error) {
+	return selectRunsForRepo(ctx, s.db.Q, repoID, commit, before, limit)
 }
 
 // RunsOfRef returns the newest limit runs of one branch or tag, newest

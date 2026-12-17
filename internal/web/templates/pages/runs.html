@@ -68,7 +68,7 @@
     </table>
   </div>
   {{- if $d.More}}
-  <div class="panel-body"><a class="btn" href="/{{$repo.Name}}/runs?before={{$d.More}}">Older runs</a></div>
+  <div class="panel-body"><a class="btn" href="{{$d.OlderURL}}">Older runs</a></div>
   {{- end}}
   {{- else}}
   <div class="empty">

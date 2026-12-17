@@ -18,7 +18,7 @@ func TestLiveResponsesOnlyRenderRegions(t *testing.T) {
 				t.Errorf("%s fragment contains %s", path, forbidden)
 			}
 		}
-		if !strings.Contains(resp.Header.Get("Vary"), "X-Gitman-Refresh") {
+		if !strings.Contains(strings.Join(resp.Header.Values("Vary"), ","), "X-Gitman-Refresh") {
 			t.Errorf("%s lacks fragment cache variation", path)
 		}
 	}

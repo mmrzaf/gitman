@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mmrzaf/gitman/internal/postgres"
 	reposvc "github.com/mmrzaf/gitman/internal/repo"
 )
 
@@ -26,6 +27,7 @@ const notFoundPhrase = "There is no repository named"
 // and a real run, and three signed-in browsers: an admin, the
 // restricted repository's reader, and a member with no access to it.
 type matrixFixture struct {
+	database                *postgres.DB
 	admin, reader, outsider *browser
 	everyone, restricted    *reposvc.Repo
 	// commit and runNumber are the same shape in both repositories, so
@@ -73,6 +75,11 @@ func newMatrixFixture(t *testing.T) *matrixFixture {
 		`, name+"-run1", r.ID, commit); err != nil {
 			t.Fatal(err)
 		}
+		// The run number is handed out the way a started run's is, so
+		// runs started later number on from it.
+		if _, err := database.Pool.Exec(context.Background(), `UPDATE repos SET run_counter = 1 WHERE id = $1`, r.ID); err != nil {
+			t.Fatal(err)
+		}
 		return r, commit
 	}
 
@@ -90,7 +97,7 @@ func newMatrixFixture(t *testing.T) *matrixFixture {
 	}
 
 	return &matrixFixture{
-		admin: adminB, reader: readerB, outsider: outsiderB,
+		database: database, admin: adminB, reader: readerB, outsider: outsiderB,
 		everyone: everyone, restricted: restricted, commit: commit, runNumber: 1,
 	}
 }
@@ -347,13 +354,19 @@ func TestEveryRepoRouteReachesTheAccessCheck(t *testing.T) {
 
 // handlerName extracts the method name a route's handler expression
 // resolves to: "a.repository" or "a.gitRPC(x)" style expressions both
-// reduce to their outermost selector's name; a.page(level, a.method)
-// reduces to "method", the actual handler.
+// reduce to their outermost selector's name; a.page(level, a.method) and
+// a.tokenPage(a.method) reduce to "method", the actual handler.
 func handlerName(e ast.Expr) string {
 	switch v := e.(type) {
 	case *ast.SelectorExpr:
 		return v.Sel.Name
 	case *ast.CallExpr:
+		if sel, ok := v.Fun.(*ast.SelectorExpr); ok && len(v.Args) == 1 {
+			switch sel.Sel.Name {
+			case "tokenPage", "tokenStream":
+				return handlerName(v.Args[0])
+			}
+		}
 		if sel, ok := v.Fun.(*ast.SelectorExpr); ok && len(v.Args) >= 2 {
 			switch sel.Sel.Name {
 			case "page", "stream":

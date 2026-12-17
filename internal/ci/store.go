@@ -139,16 +139,16 @@ func selectInProgressForRepos(ctx context.Context, q postgres.Querier, repoIDs [
 	return result, rows.Err()
 }
 
-func selectRunsForRepo(ctx context.Context, q postgres.Querier, repoID string, before int64, limit int) ([]Summary, error) {
+func selectRunsForRepo(ctx context.Context, q postgres.Querier, repoID, commit string, before int64, limit int) ([]Summary, error) {
 	rows, err := q.Query(ctx, `
 		SELECT `+summaryColumns+`
 		FROM runs r
 		JOIN repos ON repos.id = r.repo_id
 		LEFT JOIN people p ON p.id = r.triggered_by
-		WHERE r.repo_id = $1 AND ($2 = 0 OR r.number < $2)
+		WHERE r.repo_id = $1 AND ($2 = 0 OR r.number < $2) AND ($4 = '' OR r.commit_hash = $4)
 		ORDER BY r.number DESC
 		LIMIT $3
-	`, repoID, before, limit)
+	`, repoID, before, limit, commit)
 	if err != nil {
 		return nil, fmt.Errorf("list runs for %s: %w", repoID, err)
 	}
