@@ -766,7 +766,7 @@ func TestParseRejectsTooManyImages(t *testing.T) {
 	wantParseError(t, b.String(), "images: 33 images")
 }
 
-func TestGoldenSmsGateway(t *testing.T) {
+func TestGoldenNotifier(t *testing.T) {
 	cfg := loadFixture(t, "notifier.gitman.yml")
 
 	assertStringSlicesEqual(t, stepNames(cfg), []string{"build image", "check image", "deploy"})

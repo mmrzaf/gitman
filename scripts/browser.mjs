@@ -339,7 +339,7 @@ const query = (page) => new URL(page.url()).searchParams;
   await page.keyboard.press("Control+K");
   const input = page.locator("dialog[open] input[role=combobox]");
   check("Ctrl+K opens the palette with the search focused", await until(() => input.evaluate((el) => el === document.activeElement), 3000));
-  await input.fill("waiote");
+  await input.fill("storef");
   await until(async () => (await page.locator("dialog[open] [role=option]").count()) > 0, 5000);
   check("the palette's search marks the active choice", !!(await input.getAttribute("aria-activedescendant")));
   await Promise.all([page.waitForURL(`${base}/storefront`), page.keyboard.press("Enter")]);
