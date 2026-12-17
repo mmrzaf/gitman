@@ -415,6 +415,17 @@ func TestWaitFollowsAPushToItsOutcome(t *testing.T) {
 	if r.errOut != "" {
 		t.Errorf("a passing wait wrote diagnostics: %q", r.errOut)
 	}
+
+	// Waiting again for the finished run says once where it is and once
+	// how it ended.
+	again := e.cli(context.Background(), "wait")
+	expectExit(t, again, exitPassed)
+	if n := strings.Count(again.out, e.base+"/example-app/runs/1"); n != 1 {
+		t.Errorf("the run's address is printed %d times, want once:\n%s", n, again.out)
+	}
+	if n := strings.Count(again.out, "Run #1 passed"); n != 1 || strings.Contains(again.out, "(passed)") {
+		t.Errorf("the run's outcome is printed %d times, want once at the end:\n%s", n, again.out)
+	}
 }
 
 func TestWaitReportsAFailureWithItsLogTail(t *testing.T) {

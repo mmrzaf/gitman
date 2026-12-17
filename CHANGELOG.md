@@ -9,6 +9,9 @@ Each release's section is also its GitHub release notes.
 
 - `gitman --help` prints the list of commands and succeeds, instead of
   calling `--help` an unknown command.
+- `gitman wait` prints a run's address once, when it starts following it,
+  and its outcome once, at the end. A run that had already finished printed
+  both twice.
 
 ## [1.3.0] - 2026-12-17
 
