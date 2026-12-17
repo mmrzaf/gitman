@@ -408,7 +408,7 @@ func TestColumnsFollowWhatThereIs(t *testing.T) {
 	// No runs, no deployments.
 	resp, body := b.do(http.MethodGet, "/waiotech", nil, nil)
 	expect(t, resp, body, http.StatusOK, `<th scope="col">Commit</th>`, `<th scope="col">Updated</th>`)
-	for _, absent := range []string{"Last run", "Last deployed"} {
+	for _, absent := range []string{"Run at head", "Last deployed"} {
 		if strings.Contains(body, absent) {
 			t.Errorf("the Overview has a %q column with nothing in it", absent)
 		}
@@ -436,7 +436,7 @@ func TestColumnsFollowWhatThereIs(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp, body = b.do(http.MethodGet, "/waiotech", nil, nil)
-	expect(t, resp, body, http.StatusOK, "Last run", "Last deployed")
+	expect(t, resp, body, http.StatusOK, "Run at head", "Last deployed")
 	resp, body = b.do(http.MethodGet, "/waiotech/commits", nil, nil)
 	expect(t, resp, body, http.StatusOK, `<th scope="col">Run</th>`)
 	resp, body = b.do(http.MethodGet, "/waiotech/runs", nil, nil)

@@ -13,6 +13,8 @@ Each release's section is also its GitHub release notes.
   no longer count, so the base images of past releases stop showing as missing
   on the Workers page, and the prune plan may remove built images only they
   needed.
+- The Branches and Tags tables call their run column "Run at head": it shows
+  the run of the ref's current commit, not the ref's latest run.
 
 ### Fixed
 
