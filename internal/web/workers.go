@@ -58,7 +58,11 @@ type workersPage struct {
 	Workers, ReadyWorkers int
 	Queued, Blocked       int
 	Missing               int
-	CacheUsed, CacheCap   int64
+	// CacheUsed is the build cache on every host with an inventory;
+	// CacheCap sums the caps of the hosts that trim theirs, CacheTrimmed of
+	// the CacheHosts.
+	CacheUsed, CacheCap      int64
+	CacheHosts, CacheTrimmed int
 }
 
 func (a *App) workersView(w http.ResponseWriter, r *http.Request) error {
@@ -126,10 +130,14 @@ func (a *App) workersView(w http.ResponseWriter, r *http.Request) error {
 		for _, kind := range []string{"required", "built", "other"} {
 			view.Groups = append(view.Groups, *groups[kind])
 		}
+		if host.HasInventory {
+			page.CacheHosts++
+			page.CacheUsed += host.Cache.Size
+		}
 		if host.HasInventory && !host.Cache.Disabled {
 			view.CacheUsed = host.Cache.Size
 			view.CacheCap = host.Cache.Policy.CacheSizeBytes()
-			page.CacheUsed += view.CacheUsed
+			page.CacheTrimmed++
 			page.CacheCap += view.CacheCap
 		}
 		page.Missing += len(host.Missing)

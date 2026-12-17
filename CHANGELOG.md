@@ -21,6 +21,9 @@ Each release's section is also its GitHub release notes.
 - `gitman wait` prints a run's address once, when it starts following it,
   and its outcome once, at the end. A run that had already finished printed
   both twice.
+- The Workers page's build cache tile counts every host and says whether its
+  cache is trimmed. It showed 0 B and "trimmed automatically" for a host whose
+  trimming was off.
 - A Docker host is named as Docker names it. A worker running in a container
   showed the container's ID as the host's name.
 

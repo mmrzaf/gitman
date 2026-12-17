@@ -28,8 +28,8 @@
   </li>
   <li class="tile">
     <span class="tile-label">Build cache</span>
-    <span class="tile-value">{{if $d.CacheCap}}{{bytes $d.CacheUsed}}<span class="tile-of"> of {{bytes $d.CacheCap}}</span>{{else}}{{bytes $d.CacheUsed}}{{end}}</span>
-    <span class="tile-note">Rebuildable; trimmed automatically</span>
+    <span class="tile-value">{{bytes $d.CacheUsed}}{{if and $d.CacheCap (eq $d.CacheTrimmed $d.CacheHosts)}}<span class="tile-of"> of {{bytes $d.CacheCap}}</span>{{end}}</span>
+    <span class="tile-note">{{if eq $d.CacheHosts 0}}No inventory yet{{else if eq $d.CacheTrimmed $d.CacheHosts}}Rebuildable; trimmed automatically{{else if eq $d.CacheTrimmed 0}}Automatic trimming is off{{else}}Trimmed automatically on {{$d.CacheTrimmed}} of {{$d.CacheHosts}} hosts{{end}}</span>
   </li>
 </ul>
 
