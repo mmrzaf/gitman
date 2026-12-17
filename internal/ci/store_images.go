@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/mmrzaf/gitman/internal/git"
 	"github.com/mmrzaf/gitman/internal/postgres"
@@ -20,9 +23,14 @@ type pipelineFact struct {
 	Pipeline []byte
 }
 
-// selectRequiredPipelines returns the stored pipeline bytes of every run that
-// can still need images: every queued or running run, plus the most recent run
-// (with stored bytes) of every existing ref matched by at least one ref rule.
+// selectRequiredPipelines returns the stored pipeline bytes of every run
+// whose images may still be needed: every queued or running run; the latest
+// run at the head of every branch a ref rule matches; the same for the
+// newest tag a ref rule matches in each repository; and the run behind each
+// target's live deployment, so it can be run again to roll back.
+//
+// Older tags do not count. Their runs are history: keeping their images
+// would leave the base images of every past release required for good.
 //
 // Ref patterns are Gitman's own '*' patterns, which SQL cannot evaluate, so
 // refs and rules are matched here with git.MatchPattern and the latest run per
@@ -32,16 +40,32 @@ func selectRequiredPipelines(ctx context.Context, q postgres.Querier) ([]pipelin
 	facts := []pipelineFact{}
 	seen := map[string]bool{}
 	incomplete := false
-	add := func(fact pipelineFact) {
-		if fact.RunID != "" && seen[fact.RunID] {
-			return
-		}
-		if fact.RunID != "" {
+	// collect adds the facts one query returns, in order, keeping the first
+	// label of a run that several sources name.
+	collect := func(what string, rows pgx.Rows) error {
+		defer rows.Close()
+		count := 0
+		for rows.Next() {
+			var fact pipelineFact
+			if err := rows.Scan(&fact.RunID, &fact.RepoID, &fact.RepoName, &fact.Source, &fact.Pipeline); err != nil {
+				return fmt.Errorf("scan %s: %w", what, err)
+			}
+			count++
+			if count > imageFactsLimit {
+				incomplete = true
+				continue
+			}
+			if seen[fact.RunID] {
+				continue
+			}
 			seen[fact.RunID] = true
+			facts = append(facts, fact)
 		}
-		facts = append(facts, fact)
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("list %s: %w", what, err)
+		}
+		return nil
 	}
-
 	rows, err := q.Query(ctx, `
 		SELECT r.id, r.repo_id, repos.name, 'run #' || r.number, r.pipeline
 		FROM runs r
@@ -51,129 +75,138 @@ func selectRequiredPipelines(ctx context.Context, q postgres.Querier) ([]pipelin
 		LIMIT $1
 	`, imageFactsLimit+1)
 	if err != nil {
-		return nil, false, fmt.Errorf("list required run pipelines: %w", err)
+		return nil, false, fmt.Errorf("list queued and running pipelines: %w", err)
 	}
-	requiredCount := 0
-	for rows.Next() {
-		var fact pipelineFact
-		if err := rows.Scan(&fact.RunID, &fact.RepoID, &fact.RepoName, &fact.Source, &fact.Pipeline); err != nil {
-			rows.Close()
-			return nil, false, fmt.Errorf("scan required run pipeline: %w", err)
+	if err := collect("queued and running pipelines", rows); err != nil {
+		return nil, false, err
+	}
+
+	matched, err := selectRequiredRefs(ctx, q)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(matched) > 0 {
+		repoIDs := make([]string, len(matched))
+		kinds := make([]string, len(matched))
+		names := make([]string, len(matched))
+		for i, r := range matched {
+			repoIDs[i], kinds[i], names[i] = r.repoID, string(r.kind), r.name
 		}
-		requiredCount++
-		add(fact)
+		rows, err = q.Query(ctx, `
+			SELECT DISTINCT ON (refs.repo_id, refs.kind, refs.name)
+			       r.id, refs.repo_id, repos.name, refs.kind || ' ' || refs.name, r.pipeline
+			FROM refs
+			JOIN repos ON repos.id = refs.repo_id
+			JOIN unnest($1::text[], $2::text[], $3::text[]) AS matched(repo_id, kind, name)
+			  ON refs.repo_id = matched.repo_id AND refs.kind = matched.kind AND refs.name = matched.name
+			JOIN runs r ON r.repo_id = refs.repo_id AND r.ref_kind = refs.kind
+			  AND r.ref_name = refs.name AND r.commit_hash = refs.commit_hash
+			WHERE r.pipeline IS NOT NULL
+			ORDER BY refs.repo_id, refs.kind, refs.name, r.number DESC
+			LIMIT $4
+		`, repoIDs, kinds, names, imageFactsLimit+1)
+		if err != nil {
+			return nil, false, fmt.Errorf("list current-head pipelines per ref: %w", err)
+		}
+		if err := collect("current-head pipelines per ref", rows); err != nil {
+			return nil, false, err
+		}
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, false, fmt.Errorf("list required run pipelines: %w", err)
+
+	rows, err = q.Query(ctx, `
+		SELECT r.id, r.repo_id, repos.name, live.target || ' deployment', r.pipeline
+		FROM (
+			SELECT DISTINCT ON (d.repo_id, d.target) d.repo_id, d.target, d.run_id
+			FROM deployments d
+			ORDER BY d.repo_id, d.target, d.created_at DESC, d.id DESC
+		) live
+		JOIN runs r ON r.id = live.run_id
+		JOIN repos ON repos.id = r.repo_id
+		WHERE r.pipeline IS NOT NULL
+		ORDER BY live.repo_id, live.target
+		LIMIT $1
+	`, imageFactsLimit+1)
+	if err != nil {
+		return nil, false, fmt.Errorf("list live deployment pipelines: %w", err)
 	}
-	if requiredCount > imageFactsLimit {
+	if err := collect("live deployment pipelines", rows); err != nil {
+		return nil, false, err
+	}
+
+	if len(facts) > imageFactsLimit {
 		facts = facts[:imageFactsLimit]
 		incomplete = true
 	}
+	return facts, incomplete, nil
+}
 
+// requiredRef is a branch or tag whose head run's images stay required.
+type requiredRef struct {
+	repoID string
+	kind   git.Kind
+	name   string
+}
+
+// selectRequiredRefs returns every branch a ref rule matches, and in each
+// repository the most recently pushed tag a ref rule matches.
+func selectRequiredRefs(ctx context.Context, q postgres.Querier) ([]requiredRef, error) {
 	type ruleKey struct {
 		repoID string
 		kind   git.Kind
 	}
 	rules := map[ruleKey][]string{}
-	rows, err = q.Query(ctx, `SELECT repo_id, kind, pattern FROM ref_rules ORDER BY repo_id, kind, pattern`)
+	rows, err := q.Query(ctx, `SELECT repo_id, kind, pattern FROM ref_rules ORDER BY repo_id, kind, pattern`)
 	if err != nil {
-		return nil, false, fmt.Errorf("list rules for image facts: %w", err)
+		return nil, fmt.Errorf("list rules for image facts: %w", err)
 	}
 	for rows.Next() {
 		var repoID, kind, pattern string
 		if err := rows.Scan(&repoID, &kind, &pattern); err != nil {
 			rows.Close()
-			return nil, false, fmt.Errorf("scan rule for image facts: %w", err)
+			return nil, fmt.Errorf("scan rule for image facts: %w", err)
 		}
 		key := ruleKey{repoID, git.Kind(kind)}
 		rules[key] = append(rules[key], pattern)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return nil, false, fmt.Errorf("list rules for image facts: %w", err)
+		return nil, fmt.Errorf("list rules for image facts: %w", err)
 	}
 
-	type ref struct {
-		repoID string
-		kind   git.Kind
-		name   string
-	}
-	var matched []ref
-	rows, err = q.Query(ctx, `SELECT repo_id, kind, name FROM refs ORDER BY repo_id, kind, name`)
-	if err != nil {
-		return nil, false, fmt.Errorf("list refs for image facts: %w", err)
-	}
-	for rows.Next() {
-		var r ref
-		var kind string
-		if err := rows.Scan(&r.repoID, &kind, &r.name); err != nil {
-			rows.Close()
-			return nil, false, fmt.Errorf("scan ref for image facts: %w", err)
-		}
-		r.kind = git.Kind(kind)
-		patterns := rules[ruleKey{r.repoID, r.kind}]
-		for _, pattern := range patterns {
-			if git.MatchPattern(pattern, r.name) {
-				matched = append(matched, r)
-				break
-			}
-		}
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, false, fmt.Errorf("list refs for image facts: %w", err)
-	}
-	if len(matched) == 0 {
-		return facts, incomplete, nil
-	}
-
-	repoIDs := make([]string, len(matched))
-	kinds := make([]string, len(matched))
-	names := make([]string, len(matched))
-	for i, r := range matched {
-		repoIDs[i], kinds[i], names[i] = r.repoID, string(r.kind), r.name
-	}
+	// Newest tag first in each repository, so the first matched tag seen is
+	// the one that counts.
 	rows, err = q.Query(ctx, `
-		SELECT DISTINCT ON (refs.repo_id, refs.kind, refs.name)
-		       r.id, refs.repo_id, repos.name, refs.kind, refs.name, r.pipeline
-		FROM refs
-		JOIN repos ON repos.id = refs.repo_id
-		JOIN unnest($1::text[], $2::text[], $3::text[]) AS matched(repo_id, kind, name)
-		  ON refs.repo_id = matched.repo_id AND refs.kind = matched.kind AND refs.name = matched.name
-		JOIN runs r ON r.repo_id = refs.repo_id AND r.ref_kind = refs.kind
-		  AND r.ref_name = refs.name AND r.commit_hash = refs.commit_hash
-		WHERE r.pipeline IS NOT NULL
-		ORDER BY refs.repo_id, refs.kind, refs.name, r.number DESC
-		LIMIT $4
-	`, repoIDs, kinds, names, imageFactsLimit+1)
+		SELECT repo_id, kind, name FROM refs
+		ORDER BY repo_id, kind, CASE WHEN kind = 'tag' THEN updated_at END DESC, name DESC
+	`)
 	if err != nil {
-		return nil, false, fmt.Errorf("list current-head pipelines per ref: %w", err)
+		return nil, fmt.Errorf("list refs for image facts: %w", err)
 	}
 	defer rows.Close()
-	matchedCount := 0
+	var matched []requiredRef
+	hasTag := map[string]bool{}
 	for rows.Next() {
-		var fact pipelineFact
-		var kind, name string
-		if err := rows.Scan(&fact.RunID, &fact.RepoID, &fact.RepoName, &kind, &name, &fact.Pipeline); err != nil {
-			return nil, false, fmt.Errorf("scan current-head pipeline per ref: %w", err)
+		var r requiredRef
+		var kind string
+		if err := rows.Scan(&r.repoID, &kind, &r.name); err != nil {
+			return nil, fmt.Errorf("scan ref for image facts: %w", err)
 		}
-		matchedCount++
-		fact.Source = kind + " " + name
-		add(fact)
+		r.kind = git.Kind(kind)
+		if r.kind == git.KindTag && hasTag[r.repoID] {
+			continue
+		}
+		if !slices.ContainsFunc(rules[ruleKey{r.repoID, r.kind}], func(pattern string) bool { return git.MatchPattern(pattern, r.name) }) {
+			continue
+		}
+		if r.kind == git.KindTag {
+			hasTag[r.repoID] = true
+		}
+		matched = append(matched, r)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, false, fmt.Errorf("list current-head pipelines per ref: %w", err)
+		return nil, fmt.Errorf("list refs for image facts: %w", err)
 	}
-	if matchedCount > imageFactsLimit {
-		incomplete = true
-	}
-	if len(facts) > imageFactsLimit {
-		facts = facts[:imageFactsLimit]
-		incomplete = true
-	}
-	return facts, incomplete, nil
+	return matched, nil
 }
 
 // imageHostRow is one row of image_hosts, with stale already judged by the

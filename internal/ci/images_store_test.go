@@ -160,6 +160,56 @@ func TestImageFactsUseOnlyCurrentHeadPipeline(t *testing.T) {
 	}
 }
 
+// Only the newest tag's images stay required, and an older tag's only while
+// its run is what a target has live.
+func TestImageFactsKeepTheNewestTagAndTheLiveDeployment(t *testing.T) {
+	ctx := t.Context()
+	database := pgtest.Open(t)
+	seedRepo(t, database, "r1", "app")
+	for _, query := range []string{
+		`INSERT INTO refs (repo_id, kind, name, commit_hash, updated_at) VALUES
+		 ('r1', 'tag', 'v1.0.0', 'c1', now() - interval '3 days'),
+		 ('r1', 'tag', 'v1.1.0', 'c2', now() - interval '2 days'),
+		 ('r1', 'tag', 'v1.2.0', 'c3', now() - interval '1 day')`,
+		`INSERT INTO ref_rules (id, repo_id, kind, pattern, run_on_push) VALUES ('rule1', 'r1', 'tag', 'v*', true)`,
+	} {
+		if _, err := database.Pool.Exec(ctx, query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, tag := range []struct{ name, commit, image string }{
+		{"v1.0.0", "c1", "golang:1.25"}, {"v1.1.0", "c2", "golang:1.26"}, {"v1.2.0", "c3", "golang:1.27"},
+	} {
+		if _, err := database.Pool.Exec(ctx, `
+			INSERT INTO runs (id, repo_id, number, commit_hash, trigger, status, ref_kind, ref_name, pipeline, finished_at)
+			VALUES ($1, 'r1', $2, $3, 'push', 'passed', 'tag', $4, $5, now())
+		`, "run-"+tag.name, i+1, tag.commit, tag.name, []byte("image: "+tag.image+"\nsteps:\n  - name: build\n    run: echo hi\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := database.Pool.Exec(ctx, `
+		INSERT INTO deployments (id, repo_id, target, version, commit_hash, run_id)
+		VALUES ('d1', 'r1', 'production', 'v1.1.0', 'c2', 'run-v1.1.0')
+	`); err != nil {
+		t.Fatal(err)
+	}
+
+	facts, err := NewService(database).ImageFacts(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"golang:1.27": "app tag v1.2.0", "golang:1.26": "app production deployment"}
+	for ref, source := range want {
+		required, ok := facts.Required[NormalizeImageReference(ref)]
+		if !ok || len(required.Sources) != 1 || required.Sources[0].String() != source {
+			t.Errorf("%s required by %+v, want %s", ref, required.Sources, source)
+		}
+	}
+	if _, ok := facts.Required[NormalizeImageReference("golang:1.25")]; ok {
+		t.Error("an older tag that nothing has live kept its image required")
+	}
+}
+
 func TestPublishInventoryReplacesInPlace(t *testing.T) {
 	ctx := t.Context()
 	database := pgtest.Open(t)

@@ -5,6 +5,15 @@ Each release's section is also its GitHub release notes.
 
 ## Unreleased
 
+### Changed
+
+- Required images are those of queued and running runs, of the head of every
+  branch a ref rule matches, of the newest tag a ref rule matches in each
+  repository, and of the run behind each target's live deployment. Older tags
+  no longer count, so the base images of past releases stop showing as missing
+  on the Workers page, and the prune plan may remove built images only they
+  needed.
+
 ### Fixed
 
 - `gitman --help` prints the list of commands and succeeds, instead of
