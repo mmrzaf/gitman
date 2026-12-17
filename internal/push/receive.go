@@ -493,6 +493,9 @@ func (h *Hook) recordPush(ctx context.Context, pc *pushContext, records []update
 		told[block.Message()] = true
 		h.say("Gitman: run #%d will wait. %s", run.Number, block.Message())
 	}
+	if slices.ContainsFunc(created, func(run *ci.Created) bool { return run.Status == ci.StatusQueued }) {
+		h.say("Gitman: follow with \"gitman wait\"")
+	}
 	for _, rec := range notRun {
 		if rec.Decision.MatchedRule == nil {
 			h.say("Gitman: no run for %s %s: no ref rule matches it, and only a rule with \"run\" on starts one.", rec.Kind, rec.Name)
