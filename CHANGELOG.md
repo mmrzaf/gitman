@@ -5,6 +5,11 @@ Each release's section is also its GitHub release notes.
 
 ## Unreleased
 
+### Fixed
+
+- `gitman --help` prints the list of commands and succeeds, instead of
+  calling `--help` an unknown command.
+
 ## [1.3.0] - 2026-12-17
 
 Gitman 1.3.0 answers the questions a deploy raises from a terminal, without a
