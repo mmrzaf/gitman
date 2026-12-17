@@ -172,13 +172,57 @@ there you can:
 
 Anyone allowed to push to the ref can start or cancel its runs.
 
+## From a terminal
+
+The `gitman` binary answers the questions a deploy raises without a browser:
+what is live, did my push ship, why did it fail, run it now, and put the
+previous version back. Run it inside a checkout:
+
+```sh
+git push deploy main && gitman wait
+```
+
+It finds the Gitman server among the checkout's remotes: the one remote whose
+address answers as Gitman. When there are several, name it with
+`--remote NAME`. It signs in with the credential Git already stores for that
+remote, your username and an access token, and never asks for one; push to the
+remote once, or set up a credential helper, if Git has none. It needs no
+configuration of its own.
+
+| Command | What it does |
+|---|---|
+| `gitman status` | What is live on each target, and how far its branch is ahead. |
+| `gitman runs` | The repository's recent runs. |
+| `gitman wait [n]` | Waits for run *n*, or for the runs of the commit HEAD points at. |
+| `gitman log [n] [--step NAME]` | A run's output, every step's or one. |
+| `gitman run [ref]` | Starts a run of *ref* (default: the current branch), then waits. |
+| `gitman run --again n` | Runs run *n*'s commit again, as **Run again** does: a rollback. |
+| `gitman run --cancel n` | Cancels run *n*. |
+
+`wait` follows each run as the run's page does, printing each step as it
+finishes. At the end it prints each run's outcome and address, and for a
+failure the last 40 lines of the failed step. With no number it follows the
+newest run of HEAD's commit on each branch or tag, so a run you started again
+replaces the one before it. Ctrl-C stops watching, never the run.
+
+`wait` and `run` exit 0 when every run passed, 1 when one failed, 2 when one was
+cancelled and none failed, and 3 when there was no answer. `--json` prints the
+server's JSON instead; see the [CLI reference](reference/cli.md#run-commands).
+
+A read token can do everything but `run`. Starting, re-running and cancelling
+takes a write token, and the same right to push to the ref as the buttons on
+the run's page. A token limited to some repositories reaches no others. A run
+started or cancelled with a token names it beside you, as "alice, token
+deploy-bot", so a script's runs stand apart from yours.
+
 ## Account
 
 Under your username, top-right of every page:
 
 - **Access tokens** — create and revoke the tokens Git uses in place of a
-  password. A read token can clone and fetch; a write token can also
-  push. Tokens last 30 days by default, or up to 365 days; the page shows
+  password. A read token can clone and fetch, and follow runs [from a
+  terminal](#from-a-terminal); a write token can also push, and start,
+  re-run and cancel runs. Tokens last 30 days by default, or up to 365 days; the page shows
   when each was last used.
 - **Sessions** — every browser signed in to your account, with its address,
   device, last-seen time and expiry. The current one is marked. Revoking
