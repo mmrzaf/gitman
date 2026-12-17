@@ -210,16 +210,16 @@ func (w *Worker) drain(ctx context.Context) {
 			return
 		}
 
-		engine, err := w.docker.EngineID(ctx)
+		engine, err := w.docker.Engine(ctx)
 		if err == nil {
-			err = w.ci.BindWorkerEngine(ctx, w.id, engine, w.cfg.WorkspaceRoot)
+			err = w.ci.BindWorkerEngine(ctx, w.id, engine.ID, engine.Name, w.cfg.WorkspaceRoot)
 		}
 		if err != nil {
 			_ = w.ci.SetWorkerReadiness(ctx, w.id, false, "Docker host identity or workspace configuration is unavailable", nil)
 			w.log.Error("worker identity unavailable", "error", err)
 			return
 		}
-		w.engineID = engine
+		w.engineID = engine.ID
 		if !w.recoverExecutions(ctx) {
 			_ = w.ci.SetWorkerReadiness(ctx, w.id, false, "Execution recovery is pending", nil)
 			return

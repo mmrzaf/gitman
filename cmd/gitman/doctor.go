@@ -204,16 +204,12 @@ func checkDocker(ctx context.Context, d *doctor) {
 		d.warn("docker", "daemon is not answering: %v", err)
 		return
 	}
-	engine, err := client.EngineID(ctx)
+	engine, err := client.Engine(ctx)
 	if err != nil {
 		d.warn("docker", "daemon answered but its identity is unavailable: %v", err)
 		return
 	}
-	label := engine
-	if len(label) > 12 {
-		label = label[:12]
-	}
-	d.ok("docker", "daemon %s is available", label)
+	d.ok("docker", "daemon on %s is available", engine.Name)
 }
 
 func checkWarnings(d *doctor, cfg *config.Config) {

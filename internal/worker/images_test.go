@@ -39,6 +39,15 @@ func setImageInventory(t *testing.T) {
 	}, "\n"))
 }
 
+// A Docker host is named as Docker names it, not after the worker's own
+// container.
+func TestEngineReadsTheHostsIdentityAndName(t *testing.T) {
+	engine, err := newFakeDocker(t).docker.Engine(t.Context())
+	if err != nil || engine != (Engine{ID: "fake-engine", Name: "fake-host"}) {
+		t.Fatalf("engine = %+v, %v", engine, err)
+	}
+}
+
 func TestImageInventoryParsesTagsDanglingContainersAndCache(t *testing.T) {
 	fake := newFakeDocker(t)
 	setImageInventory(t)

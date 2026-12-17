@@ -22,7 +22,7 @@ func TestRecoveryFencesForeignExecutionAndWaitsForHealthyHeartbeats(t *testing.T
 	if err := svc.RegisterWorker(ctx, "old", "host"); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.BindWorkerEngine(ctx, "old", "fake-engine", root); err != nil {
+	if err := svc.BindWorkerEngine(ctx, "old", "fake-engine", "build-host", root); err != nil {
 		t.Fatal(err)
 	}
 	claim, err := svc.ClaimNext(ctx, "old", time.Hour, []string{"alpine:3.20"})
@@ -37,7 +37,7 @@ func TestRecoveryFencesForeignExecutionAndWaitsForHealthyHeartbeats(t *testing.T
 	if err := svc.RegisterWorker(ctx, w.id, "host"); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.BindWorkerEngine(ctx, w.id, "fake-engine", root); err != nil {
+	if err := svc.BindWorkerEngine(ctx, w.id, "fake-engine", "build-host", root); err != nil {
 		t.Fatal(err)
 	}
 	w.engineID = "fake-engine"
@@ -84,10 +84,10 @@ func TestWorkersOnOneEngineRequireOneWorkspaceRoot(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := svc.BindWorkerEngine(ctx, "one", "engine", t.TempDir()); err != nil {
+	if err := svc.BindWorkerEngine(ctx, "one", "engine", "build-host", t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.BindWorkerEngine(ctx, "two", "engine", t.TempDir()); err == nil {
+	if err := svc.BindWorkerEngine(ctx, "two", "engine", "build-host", t.TempDir()); err == nil {
 		t.Fatal("same engine accepted incompatible workspace paths")
 	}
 }
@@ -99,7 +99,7 @@ func TestStoppedWorkerRootDoesNotBlockNewWorker(t *testing.T) {
 	if err := svc.RegisterWorker(ctx, "old", "host"); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.BindWorkerEngine(ctx, "old", "engine", t.TempDir()); err != nil {
+	if err := svc.BindWorkerEngine(ctx, "old", "engine", "build-host", t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
 	if err := svc.StopWorker(ctx, "old"); err != nil {
@@ -108,7 +108,7 @@ func TestStoppedWorkerRootDoesNotBlockNewWorker(t *testing.T) {
 	if err := svc.RegisterWorker(ctx, "new", "host"); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.BindWorkerEngine(ctx, "new", "engine", t.TempDir()); err != nil {
+	if err := svc.BindWorkerEngine(ctx, "new", "engine", "build-host", t.TempDir()); err != nil {
 		t.Fatalf("a stopped worker's old root blocked a new worker: %v", err)
 	}
 }

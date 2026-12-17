@@ -21,6 +21,8 @@ Each release's section is also its GitHub release notes.
 - `gitman wait` prints a run's address once, when it starts following it,
   and its outcome once, at the end. A run that had already finished printed
   both twice.
+- A Docker host is named as Docker names it. A worker running in a container
+  showed the container's ID as the host's name.
 
 ## [1.3.0] - 2026-12-17
 

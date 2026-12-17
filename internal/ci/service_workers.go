@@ -221,7 +221,9 @@ func (s *Service) ContainerRemoved(ctx context.Context, runID, name string) erro
 	return err
 }
 
-func (s *Service) BindWorkerEngine(ctx context.Context, workerID, engineID, root string) error {
+// BindWorkerEngine records the Docker host a worker drives, under the name
+// Docker gives that host.
+func (s *Service) BindWorkerEngine(ctx context.Context, workerID, engineID, hostname, root string) error {
 	ctx, stop := context.WithTimeout(ctx, 10*time.Second)
 	defer stop()
 	return s.db.Tx(ctx, func(tx postgres.Tx) error {
@@ -241,7 +243,7 @@ func (s *Service) BindWorkerEngine(ctx context.Context, workerID, engineID, root
 		if incompatible {
 			return errors.New("workers sharing a Docker engine must share the same absolute workspace root")
 		}
-		_, err := tx.Exec(ctx, `UPDATE workers SET engine_id=$2,workspace_root=$3 WHERE id=$1`, workerID, engineID, root)
+		_, err := tx.Exec(ctx, `UPDATE workers SET engine_id=$2,hostname=$3,workspace_root=$4 WHERE id=$1`, workerID, engineID, hostname, root)
 		return err
 	})
 }
