@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/mmrzaf/gitman/internal/activity"
 	"github.com/mmrzaf/gitman/internal/ci"
@@ -201,12 +202,101 @@ func (a *App) repository(w http.ResponseWriter, r *http.Request) error {
 		page.Runs = runs
 	}
 
+	if wantsJSON(r) {
+		writeJSON(w, http.StatusOK, a.repositoryJSON(page))
+		return nil
+	}
 	noteDeletes(repo, &page)
 	if page.Timeline, _, err = a.activity.ForRepo(ctx, repo.ID, "", overviewActivity); err != nil {
 		return err
 	}
 	a.render(w, r, http.StatusOK, "repository", repo.Name, page)
 	return nil
+}
+
+// Repository is a repository's overview as JSON: what is live on each of
+// its targets and the branches and tags it has. It is built from the same
+// page the HTML overview shows. Fields are only ever added.
+type Repository struct {
+	// ID is what /events?repo= takes.
+	ID            string   `json:"id"`
+	Name          string   `json:"name"`
+	DefaultBranch string   `json:"default_branch"`
+	URL           string   `json:"url"`
+	CloneURL      string   `json:"clone_url"`
+	Targets       []Target `json:"targets"`
+	// Refs are the branches, default first, then the tags, newest release
+	// first.
+	Refs []Ref `json:"refs"`
+}
+
+// Target is what was last deployed to one target, and how it compares
+// with the ref the target follows.
+type Target struct {
+	Target      string   `json:"target"`
+	Version     string   `json:"version"`
+	Commit      string   `json:"commit"`
+	SourceKind  git.Kind `json:"source_kind"`
+	SourceName  string   `json:"source_name"`
+	FollowsKind git.Kind `json:"follows_kind"`
+	FollowsName string   `json:"follows_name"`
+	// RunNumber is 0 when retention has removed the run that deployed it.
+	RunNumber  int64      `json:"run_number"`
+	DeployedBy string     `json:"deployed_by"`
+	DeployedAt time.Time  `json:"deployed_at"`
+	Comparison Comparison `json:"comparison"`
+	// SinceURL lists the commits between the deployment and the ref it
+	// follows; empty when there is nothing to compare.
+	SinceURL string `json:"since_url"`
+}
+
+// Comparison is a deployment set against the ref its target follows.
+type Comparison struct {
+	// State is equal, behind, ahead, diverged, no_source, missing_ref or
+	// unknown.
+	State string `json:"state"`
+	// NotDeployed counts the ref's commits the deployment lacks, and
+	// NotOnRef the deployment's commits the ref lacks.
+	NotDeployed int `json:"not_deployed"`
+	NotOnRef    int `json:"not_on_ref"`
+}
+
+// Ref is one branch or tag.
+type Ref struct {
+	Kind    git.Kind `json:"kind"`
+	Name    string   `json:"name"`
+	Commit  string   `json:"commit"`
+	Default bool     `json:"default"`
+	// CanRun is whether the signed-in person may start a run of it.
+	CanRun bool `json:"can_run"`
+}
+
+func (a *App) repositoryJSON(page repositoryPage) Repository {
+	repo := page.Repo
+	out := Repository{
+		ID: repo.ID, Name: repo.Name, DefaultBranch: repo.DefaultBranch,
+		URL: a.cfg.PublicURL + "/" + repo.Name, CloneURL: page.CloneURL,
+		Targets: []Target{}, Refs: []Ref{},
+	}
+	for _, t := range page.Targets {
+		target := Target{
+			Target: t.Target, Version: t.Version, Commit: t.Commit,
+			SourceKind: t.SourceKind, SourceName: t.SourceName,
+			FollowsKind: t.FollowsKind, FollowsName: t.FollowsName,
+			RunNumber: t.RunNumber, DeployedBy: t.Person, DeployedAt: t.At.UTC(),
+			Comparison: Comparison{State: t.Comparison.State, NotDeployed: t.Comparison.Ahead, NotOnRef: t.Comparison.Behind},
+		}
+		if t.SinceURL != "" {
+			target.SinceURL = a.cfg.PublicURL + t.SinceURL
+		}
+		out.Targets = append(out.Targets, target)
+	}
+	for _, rows := range [][]refRow{page.Branches, page.Tags} {
+		for _, row := range rows {
+			out.Refs = append(out.Refs, Ref{Kind: row.Kind, Name: row.Name, Commit: row.Commit, Default: row.IsDefault, CanRun: row.CanRun})
+		}
+	}
+	return out
 }
 
 // noteDeletes words what each Delete button's confirmation says. A branch

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -18,7 +17,7 @@ import (
 
 // errHookFailed makes the process exit non-zero after the hook has
 // already written its own explanation for the pusher.
-var errHookFailed = errors.New("hook failed")
+var errHookFailed = &exitError{code: 1}
 
 // runHook runs a Git hook. Git starts it, through the scripts the web
 // process installs, with the push's context in the environment; what it

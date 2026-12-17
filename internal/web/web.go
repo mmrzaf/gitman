@@ -148,7 +148,7 @@ func New(cfg *config.Config, services Services, log *slog.Logger) (*App, error) 
 
 	mux := http.NewServeMux()
 	a.register(mux)
-	a.handler = a.recoverPanics(a.clientIPMiddleware(a.logRequests(canonicalNames(a.routeFilesAtRef(mux)))))
+	a.handler = a.versioned(a.recoverPanics(a.clientIPMiddleware(a.logRequests(canonicalNames(a.routeFilesAtRef(mux))))))
 	return a, nil
 }
 
@@ -168,21 +168,49 @@ const (
 // error page; handlers only write a response themselves on success.
 type handler func(w http.ResponseWriter, r *http.Request) error
 
+// route is how a page is served: who may open it, how long it may take
+// (zero for a stream, which sets its own deadlines), and whether an
+// access token reaches it.
+type route struct {
+	level  access
+	budget time.Duration
+	tokens bool
+}
+
+// pageBudget is how long an ordinary page request may take.
+const pageBudget = 15 * time.Second
+
 // page wraps a handler with what every page needs: deadlines, security
 // headers, the cross-origin check for state-changing requests, the
 // signed-in person, the pending flash message, and the access check.
 func (a *App) page(level access, h handler) http.Handler {
-	return a.pageWithBudget(level, h, 15*time.Second)
+	return a.serve(route{level: level, budget: pageBudget}, h)
 }
 
 func (a *App) stream(level access, h handler) http.Handler {
-	return a.pageWithBudget(level, h, 0)
+	return a.serve(route{level: level}, h)
 }
 
 func (a *App) pageWithBudget(level access, h handler, budget time.Duration) http.Handler {
+	return a.serve(route{level: level, budget: budget}, h)
+}
+
+// tokenPage and tokenStream are page and stream for the routes an access
+// token reaches: a repository's overview and its runs. They are the only
+// routes that look at a request's Basic credentials; every other page
+// ignores them. Each answers JSON to a request that asks for it.
+func (a *App) tokenPage(h handler) http.Handler {
+	return a.serve(route{level: member, budget: pageBudget, tokens: true}, h)
+}
+
+func (a *App) tokenStream(h handler) http.Handler {
+	return a.serve(route{level: member, tokens: true}, h)
+}
+
+func (a *App) serve(rt route, h handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if budget > 0 {
-			ctx, cancel := context.WithTimeout(r.Context(), budget)
+		if rt.budget > 0 {
+			ctx, cancel := context.WithTimeout(r.Context(), rt.budget)
 			defer cancel()
 			r = r.WithContext(ctx)
 		}
@@ -191,30 +219,53 @@ func (a *App) pageWithBudget(level access, h handler, budget time.Duration) http
 		_ = rc.SetWriteDeadline(time.Now().Add(a.pageWriteTimeout))
 		setSecurityHeaders(w.Header(), a.secure)
 
-		if !a.sameOrigin(r) {
+		username, secret, basic := r.BasicAuth()
+		withToken := rt.tokens && basic
+		if rt.tokens {
+			w.Header().Add("Vary", "Accept")
+			if acceptsJSON(r) {
+				r = r.WithContext(context.WithValue(r.Context(), jsonKey{}, true))
+			}
+		}
+
+		if !a.sameOrigin(r, withToken) {
 			a.renderError(w, r, apperr.New(apperr.KindForbidden,
 				"This request came from another site, so it was not carried out."))
 			return
 		}
 
-		r, err := a.withSession(w, r)
+		// A request with a token is the token's alone: no session cookie is
+		// read, cleared or set, and no flash message is shown or kept.
+		var err error
+		if withToken {
+			r, err = a.withToken(r, username, secret)
+		} else {
+			r, err = a.withSession(w, r)
+			if err == nil {
+				r = a.withFlash(w, r)
+			}
+		}
 		if err != nil {
 			a.renderError(w, r, err)
 			return
 		}
-		r = a.withFlash(w, r)
 
 		person := personFrom(r)
 		switch {
-		case level >= member && person == nil:
+		case rt.level >= member && person == nil:
 			a.requireSignIn(w, r)
 			return
-		case level == admin && !person.IsAdmin:
+		case rt.level == admin && !person.IsAdmin:
 			message := "Only admins can open this page."
 			if r.Method != http.MethodGet && r.Method != http.MethodHead {
 				message = "Only admins can do that."
 			}
 			a.renderError(w, r, apperr.New(apperr.KindForbidden, message))
+			return
+		}
+		if token := tokenFrom(r); token != nil && !safeMethod(r) && !token.Scope.Satisfies(auth.ScopeWrite) {
+			a.renderError(w, r, apperr.New(apperr.KindForbidden,
+				"This access token can only read. Starting, re-running or cancelling a run needs a token with write access."))
 			return
 		}
 
@@ -245,6 +296,10 @@ func (a *App) pageWithBudget(level access, h handler, budget time.Duration) http
 	})
 }
 
+func safeMethod(r *http.Request) bool {
+	return r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions
+}
+
 // fencedMutation reports whether a state-changing request must hold the
 // admission fence that backs up maintenance. Authentication pages and
 // account and person credential changes are deliberately outside it:
@@ -272,6 +327,11 @@ func (a *App) fencedMutation(r *http.Request) bool {
 // submitting is not replayed, since the form's contents cannot survive
 // the detour.
 func (a *App) requireSignIn(w http.ResponseWriter, r *http.Request) {
+	if wantsJSON(r) {
+		a.renderError(w, r, apperr.New(apperr.KindUnauthenticated,
+			"Sign in, or send your username and an access token as HTTP Basic credentials."))
+		return
+	}
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
 		http.Redirect(w, r, "/login?next="+url.QueryEscape(r.URL.RequestURI()), http.StatusSeeOther)
 		return
@@ -296,11 +356,14 @@ func statusFor(kind apperr.Kind) int {
 		return http.StatusTooManyRequests
 	case apperr.KindUnavailable:
 		return http.StatusServiceUnavailable
+	case apperr.KindUnauthenticated:
+		return http.StatusUnauthorized
 	}
 	return http.StatusInternalServerError
 }
 
 var errorTitles = map[int]string{
+	http.StatusUnauthorized:        "Not signed in",
 	http.StatusNotFound:            "Not found",
 	http.StatusForbidden:           "Not allowed",
 	http.StatusTooManyRequests:     "Too many attempts",
@@ -331,11 +394,44 @@ func (a *App) renderError(w http.ResponseWriter, r *http.Request, err error) {
 		a.log.Error("page failed", "method", r.Method, "path", r.URL.Path, "error", err)
 		message = "The server could not finish this request. It has been logged."
 	}
+	if wantsJSON(r) {
+		writeJSON(w, status, problemFor(status, message))
+		return
+	}
 	title := errorTitles[status]
 	if title == "" {
 		title = http.StatusText(status)
 	}
 	a.render(w, r, status, "error", title, errorPage{Status: status, Message: message})
+}
+
+// Problem is the body of every JSON error: what kind of failure it is, a
+// sentence for a person, and whether the same request may succeed later.
+// A client decides from Category and Retryable; Message is for display.
+type Problem struct {
+	// Category is one of unauthenticated, forbidden, not_found, invalid,
+	// conflict, too_large, too_many, unavailable and internal.
+	Category  string `json:"category"`
+	Message   string `json:"message"`
+	Retryable bool   `json:"retryable"`
+}
+
+func problemFor(status int, message string) Problem {
+	category := map[int]string{
+		http.StatusUnauthorized:          "unauthenticated",
+		http.StatusForbidden:             "forbidden",
+		http.StatusNotFound:              "not_found",
+		http.StatusUnprocessableEntity:   "invalid",
+		http.StatusConflict:              "conflict",
+		http.StatusRequestEntityTooLarge: "too_large",
+		http.StatusTooManyRequests:       "too_many",
+		http.StatusServiceUnavailable:    "unavailable",
+	}[status]
+	if category == "" {
+		category = "internal"
+	}
+	retryable := status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable
+	return Problem{Category: category, Message: message, Retryable: retryable}
 }
 
 type errorPage struct {

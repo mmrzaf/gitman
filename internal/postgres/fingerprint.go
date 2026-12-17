@@ -25,7 +25,9 @@ func ExpectedSchemaFingerprint() string { return strings.TrimSpace(expectedSchem
 // in a fixed order and without the schema's own name. Nullability is read
 // from the columns, not from the NOT NULL constraints PostgreSQL 18 also
 // lists, so the description does not change with that version. Two databases with
-// the same description have the same tables, indexes and constraints.
+// the same description have the same tables, indexes and constraints. Ordering
+// collates with "C": other collations order names with underscores differently,
+// which would change the fingerprint without any schema difference.
 func (d *DB) SchemaDescription(ctx context.Context) (string, error) {
 	var schema string
 	if err := d.Q.QueryRow(ctx, `SELECT current_schema()`).Scan(&schema); err != nil {
@@ -46,14 +48,14 @@ func (d *DB) SchemaDescription(ctx context.Context) (string, error) {
 		               COALESCE(pg_get_expr(ad.adbin, ad.adrelid), ''))
 		 FROM pg_attribute a LEFT JOIN pg_attrdef ad ON ad.adrelid = a.attrelid AND ad.adnum = a.attnum
 		 WHERE a.attrelid IN (` + ownTables + `) AND a.attnum > 0 AND NOT a.attisdropped
-		 ORDER BY a.attrelid::regclass::text, a.attnum`,
+		 ORDER BY a.attrelid::regclass::text COLLATE "C", a.attnum`,
 		`SELECT format('index %s %s %s', i.indrelid::regclass, i.indexrelid::regclass, pg_get_indexdef(i.indexrelid))
 		 FROM pg_index i WHERE i.indrelid IN (` + ownTables + `)
-		 ORDER BY i.indrelid::regclass::text, i.indexrelid::regclass::text`,
+		 ORDER BY i.indrelid::regclass::text COLLATE "C", i.indexrelid::regclass::text COLLATE "C"`,
 		`SELECT format('constraint %s %s %s', c.conrelid::regclass, c.conname, pg_get_constraintdef(c.oid))
 		 FROM pg_constraint c
 		 WHERE c.conrelid IN (` + ownTables + `) AND c.contype <> 'n'
-		 ORDER BY c.conrelid::regclass::text, c.conname`,
+		 ORDER BY c.conrelid::regclass::text COLLATE "C", c.conname COLLATE "C"`,
 	}
 	for _, query := range queries {
 		rows, err := d.Q.Query(ctx, query, schema)

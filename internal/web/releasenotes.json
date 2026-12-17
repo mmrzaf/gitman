@@ -1,6 +1,17 @@
 {
   "releases": [
     {
+      "version": "1.3.0",
+      "releasedOn": "2026-12-17",
+      "items": [
+        "Follow runs from a terminal: inside a checkout, gitman wait follows a push to its outcome and prints the tail of a failed step; gitman status shows what is live.",
+        "gitman run starts, re-runs and cancels runs, so putting back the previous version is gitman run --again with its run number.",
+        "The commands use the access token Git already stores. A read token follows runs; a write token also starts and cancels them.",
+        "A run started or cancelled with an access token shows the token's name beside yours.",
+        "gitman doctor no longer reports a schema drift on databases with a collation other than C."
+      ]
+    },
+    {
       "version": "1.2.0",
       "releasedOn": "2026-12-13",
       "items": [

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"sort"
@@ -99,6 +100,9 @@ type runsPage struct {
 	// Before is the ?before= value that produced this page, for the
 	// "Older" link to keep going from.
 	Before int64
+	// Commit is the ?commit= value that limits the page to one commit's
+	// runs; empty for all of them.
+	Commit string
 	// More is the run number the "Older" link continues from, or 0 when
 	// this is the last page.
 	More int64
@@ -117,6 +121,19 @@ func anyRan(runs []ci.Summary) bool {
 	return slices.ContainsFunc(runs, func(r ci.Summary) bool { return r.Ran() })
 }
 
+// OlderURL is where the next, older page of runs is, keeping the commit
+// filter; empty on the last page.
+func (p runsPage) OlderURL() string {
+	if p.More == 0 {
+		return ""
+	}
+	q := url.Values{"before": {strconv.FormatInt(p.More, 10)}}
+	if p.Commit != "" {
+		q.Set("commit", p.Commit)
+	}
+	return "/" + p.Repo.Name + "/runs?" + q.Encode()
+}
+
 // LiveEvents keeps the Runs page's in-progress rows current.
 func (p runsPage) LiveEvents() string { return "/events?repo=" + p.Repo.ID }
 
@@ -126,23 +143,27 @@ func (a *App) runs(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
-	runs, err := a.ci.RunsForRepo(r.Context(), repo.ID, before, runsPageSize)
+	commit := r.URL.Query().Get("commit")
+	if commit != "" && !git.IsHash(commit) {
+		return apperr.New(apperr.KindInvalid, "Give a commit by its full hash.")
+	}
+	runs, err := a.ci.RunsForRepo(r.Context(), repo.ID, commit, before, runsPageSize)
 	if err != nil {
 		return err
 	}
-	runnable, err := a.runnableRefs(r, repo)
-	if err != nil {
-		return err
-	}
-	page := runsPage{
-		repoFrame: repoFrame{Repo: repo, Section: "runs"}, Runs: runs, Before: before,
-		Runnable: runnable, Dialog: dialogFrom(r, "run-new"),
-	}
-	if len(runnable) == 0 {
-		page.Dialog = ""
-	}
+	page := runsPage{repoFrame: repoFrame{Repo: repo, Section: "runs"}, Runs: runs, Before: before, Commit: commit}
 	if len(runs) == runsPageSize {
 		page.More = runs[len(runs)-1].Number
+	}
+	if wantsJSON(r) {
+		writeJSON(w, http.StatusOK, a.runListJSON(page))
+		return nil
+	}
+	if page.Runnable, err = a.runnableRefs(r, repo); err != nil {
+		return err
+	}
+	if len(page.Runnable) > 0 {
+		page.Dialog = dialogFrom(r, "run-new")
 	}
 	if page.Subjects, err = a.commitSubjects(r.Context(), repo, runs); err != nil {
 		return err
@@ -241,12 +262,12 @@ func (a *App) runView(w http.ResponseWriter, r *http.Request) error {
 		}
 		page.Duration = end.Sub(*run.StartedAt).Round(time.Second)
 	}
-	if run.Status == ci.StatusQueued {
-		block, err := a.ci.QueuedBlock(r.Context(), run.ID)
-		if err != nil {
-			return err
-		}
-		page.Block = block
+	if page.Block, err = a.heldBy(r.Context(), run); err != nil {
+		return err
+	}
+	if wantsJSON(r) {
+		writeJSON(w, http.StatusOK, a.runJSON(repo, run, page.Block))
+		return nil
 	}
 	if page.Selected != nil && page.Selected.LogsExpiredAt == nil && r.Header.Get("X-Gitman-Refresh") != "regions" {
 		tail, err := a.ci.LogTail(r.Context(), page.Selected.ID)
@@ -336,13 +357,22 @@ func (a *App) runCancel(w http.ResponseWriter, r *http.Request) error {
 	if _, err := a.mayRun(r, repo, run.RefKind, run.RefName, "cancel its runs"); err != nil {
 		return err
 	}
-	err = a.ci.Cancel(r.Context(), repo.ID, run.Number, personFrom(r).Username)
+	by := personFrom(r).Username
+	if name := tokenName(r); name != "" {
+		by += ", token " + name
+	}
+	err = a.ci.Cancel(r.Context(), repo.ID, run.Number, by)
 	switch {
+	case errors.Is(err, ci.ErrRunFinished) && wantsJSON(r):
+		return apperr.New(apperr.KindConflict, fmt.Sprintf("Run #%d had already finished.", run.Number))
 	case errors.Is(err, ci.ErrRunFinished):
 		a.redirect(w, r, runPath(repo.Name, run.Number), flashInfo, "The run had already finished.")
 		return nil
 	case err != nil:
 		return err
+	}
+	if wantsJSON(r) {
+		return a.writeRun(w, r, repo, run.Number, http.StatusOK)
 	}
 	message := "Cancelled."
 	if run.Status == ci.StatusRunning {
@@ -486,10 +516,14 @@ func (a *App) startRun(w http.ResponseWriter, r *http.Request, repo *reposvc.Rep
 	}
 	run, err := a.ci.Start(r.Context(), ci.StartParams{
 		RepoID: repo.ID, Git: gitRepo, Commit: commit, RefKind: kind, RefName: name,
-		PersonID: person.ID, Decision: decision,
+		PersonID: person.ID, TokenName: tokenName(r), Decision: decision,
 	})
 	if err != nil {
 		return err
+	}
+	if wantsJSON(r) {
+		w.Header().Set("Location", a.cfg.PublicURL+runPath(repo.Name, run.Number))
+		return a.writeRun(w, r, repo, run.Number, http.StatusCreated)
 	}
 	kindOfFlash, message := flashSuccess, fmt.Sprintf("Started run #%d.", run.Number)
 	if run.Status != ci.StatusQueued {
@@ -497,4 +531,131 @@ func (a *App) startRun(w http.ResponseWriter, r *http.Request, repo *reposvc.Rep
 	}
 	a.redirect(w, r, runPath(repo.Name, run.Number), kindOfFlash, message)
 	return nil
+}
+
+// RunSummary is a run as JSON, without its steps: what GET /{repo}/runs
+// lists. Fields are only ever added.
+type RunSummary struct {
+	// ID is what a "change" event from /events?repo= carries.
+	ID         string     `json:"id"`
+	Repository string     `json:"repository"`
+	Number     int64      `json:"number"`
+	Status     ci.Status  `json:"status"`
+	Reason     string     `json:"reason"`
+	Trigger    ci.Trigger `json:"trigger"`
+	RefKind    git.Kind   `json:"ref_kind"`
+	RefName    string     `json:"ref_name"`
+	Commit     string     `json:"commit"`
+	Target     string     `json:"target"`
+	// Deployed is whether the run's deploy step shipped to its target.
+	Deployed  bool   `json:"deployed"`
+	StartedBy string `json:"started_by"`
+	// Token names the access token the run was started with, if any.
+	Token      string     `json:"token"`
+	QueuedAt   time.Time  `json:"queued_at"`
+	StartedAt  *time.Time `json:"started_at"`
+	FinishedAt *time.Time `json:"finished_at"`
+	URL        string     `json:"url"`
+}
+
+// Run is one run as JSON, with its steps: what GET /{repo}/runs/{n}
+// answers, and what starting, running again or cancelling a run returns.
+type Run struct {
+	RunSummary
+	Version         string `json:"version"`
+	CancelRequested bool   `json:"cancel_requested"`
+	// Waiting is why a queued run is not starting yet, as the Run page says
+	// it; empty when it is only waiting its turn.
+	Waiting string `json:"waiting"`
+	Steps   []Step `json:"steps"`
+}
+
+// Step is one step of a run.
+type Step struct {
+	ID         string        `json:"id"`
+	Index      int           `json:"index"`
+	Name       string        `json:"name"`
+	Type       ci.StepKind   `json:"type"`
+	Status     ci.StepStatus `json:"status"`
+	ExitCode   *int          `json:"exit_code"`
+	StartedAt  *time.Time    `json:"started_at"`
+	FinishedAt *time.Time    `json:"finished_at"`
+	// LogsExpired is set once retention has removed the step's output.
+	LogsExpired bool `json:"logs_expired"`
+	// LogURL is the step's whole output as plain text.
+	LogURL string `json:"log_url"`
+}
+
+// RunList is one page of a repository's runs, newest first.
+type RunList struct {
+	Runs []RunSummary `json:"runs"`
+	// Next is the address of the next, older page; empty on the last.
+	Next string `json:"next"`
+}
+
+func utc(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	u := t.UTC()
+	return &u
+}
+
+func (a *App) runSummaryJSON(s ci.Summary) RunSummary {
+	return RunSummary{
+		ID: s.ID, Repository: s.RepoName, Number: s.Number, Status: s.Status, Reason: s.Reason,
+		Trigger: s.Trigger, RefKind: s.RefKind, RefName: s.RefName, Commit: s.Commit, Target: s.Target,
+		Deployed: s.Deployed, StartedBy: s.Actor, Token: s.Token,
+		QueuedAt: s.QueuedAt.UTC(), StartedAt: utc(s.StartedAt), FinishedAt: utc(s.FinishedAt),
+		URL: a.cfg.PublicURL + runPath(s.RepoName, s.Number),
+	}
+}
+
+func (a *App) runListJSON(page runsPage) RunList {
+	out := RunList{Runs: make([]RunSummary, 0, len(page.Runs))}
+	for _, s := range page.Runs {
+		out.Runs = append(out.Runs, a.runSummaryJSON(s))
+	}
+	if older := page.OlderURL(); older != "" {
+		out.Next = a.cfg.PublicURL + older
+	}
+	return out
+}
+
+func (a *App) runJSON(repo *reposvc.Repo, run *ci.RunDetail, block *ci.Blocker) Run {
+	out := Run{RunSummary: a.runSummaryJSON(run.Summary), Version: run.Version, CancelRequested: run.CancelRequested, Steps: []Step{}}
+	if block != nil {
+		out.Waiting = block.Message()
+	}
+	for _, st := range run.Steps {
+		out.Steps = append(out.Steps, Step{
+			ID: st.ID, Index: st.Index, Name: st.Name, Type: st.Type, Status: st.Status, ExitCode: st.ExitCode,
+			StartedAt: utc(st.StartedAt), FinishedAt: utc(st.FinishedAt), LogsExpired: st.LogsExpiredAt != nil,
+			LogURL: fmt.Sprintf("%s%s/log?step=%d", a.cfg.PublicURL, runPath(repo.Name, run.Number), st.Index),
+		})
+	}
+	return out
+}
+
+// writeRun answers a JSON request with run number as it is now.
+func (a *App) writeRun(w http.ResponseWriter, r *http.Request, repo *reposvc.Repo, number int64, status int) error {
+	run, err := a.ci.Run(r.Context(), repo.ID, number)
+	if err != nil {
+		return err
+	}
+	block, err := a.heldBy(r.Context(), run)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, status, a.runJSON(repo, run, block))
+	return nil
+}
+
+// heldBy is why a queued run is not starting, or nil when it is not
+// queued or only waiting its turn.
+func (a *App) heldBy(ctx context.Context, run *ci.RunDetail) (*ci.Blocker, error) {
+	if run.Status != ci.StatusQueued {
+		return nil, nil
+	}
+	return a.ci.QueuedBlock(ctx, run.ID)
 }

@@ -64,20 +64,23 @@ func (a *App) register(mux *http.ServeMux) {
 	mux.Handle("POST /people/{username}/role", a.page(admin, a.peopleRole))
 	mux.Handle("POST /people/{username}/reset-password", a.page(admin, a.peopleResetPassword))
 
-	mux.Handle("GET /{repo}", a.page(member, a.repository))
-	mux.Handle("GET /events", a.stream(member, a.events))
+	// Only the routes registered with tokenPage or tokenStream accept an
+	// access token: a repository's overview, its runs and the live events
+	// that follow them. Every other route ignores Basic credentials.
+	mux.Handle("GET /{repo}", a.tokenPage(a.repository))
+	mux.Handle("GET /events", a.tokenStream(a.events))
 
 	mux.Handle("POST /{repo}/refs/delete", a.page(member, a.refDelete))
 	mux.Handle("GET /{repo}/commit/{sha}", a.page(member, a.commitView))
 	mux.Handle("GET /{repo}/commits", a.page(member, a.commits))
 	mux.Handle("GET /{repo}/activity", a.page(member, a.activityView))
 	mux.Handle("GET /{repo}/archive/{ref...}", a.stream(member, a.archive))
-	mux.Handle("GET /{repo}/runs", a.page(member, a.runs))
-	mux.Handle("POST /{repo}/runs", a.page(member, a.runRef))
-	mux.Handle("GET /{repo}/runs/{n}", a.page(member, a.runView))
-	mux.Handle("GET /{repo}/runs/{n}/log", a.stream(member, a.runLog))
-	mux.Handle("POST /{repo}/runs/{n}/cancel", a.page(member, a.runCancel))
-	mux.Handle("POST /{repo}/runs/{n}/again", a.page(member, a.runAgain))
+	mux.Handle("GET /{repo}/runs", a.tokenPage(a.runs))
+	mux.Handle("POST /{repo}/runs", a.tokenPage(a.runRef))
+	mux.Handle("GET /{repo}/runs/{n}", a.tokenPage(a.runView))
+	mux.Handle("GET /{repo}/runs/{n}/log", a.tokenStream(a.runLog))
+	mux.Handle("POST /{repo}/runs/{n}/cancel", a.tokenPage(a.runCancel))
+	mux.Handle("POST /{repo}/runs/{n}/again", a.tokenPage(a.runAgain))
 	mux.Handle("GET /{repo}/tree-paths", a.page(member, a.treePaths))
 	// Settings routes are registered at member, not admin, level: the
 	// admin requirement is checked inside each handler, after resolving

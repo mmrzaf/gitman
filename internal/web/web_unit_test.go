@@ -66,24 +66,33 @@ func TestSameOrigin(t *testing.T) {
 		method  string
 		headers map[string]string
 		want    bool
+		token   bool
 	}{
-		{"safe method", http.MethodGet, map[string]string{"Sec-Fetch-Site": "cross-site"}, true},
-		{"same-origin fetch", http.MethodPost, map[string]string{"Sec-Fetch-Site": "same-origin"}, true},
-		{"user-typed", http.MethodPost, map[string]string{"Sec-Fetch-Site": "none"}, true},
-		{"cross-site fetch", http.MethodPost, map[string]string{"Sec-Fetch-Site": "cross-site"}, false},
-		{"same-site but other host", http.MethodPost, map[string]string{"Sec-Fetch-Site": "same-site"}, false},
-		{"matching origin", http.MethodPost, map[string]string{"Origin": "https://git.example.com"}, true},
-		{"host case differs", http.MethodPost, map[string]string{"Origin": "https://GIT.Example.COM"}, true},
-		{"default https port", http.MethodPost, map[string]string{"Origin": "https://git.example.com:443"}, true},
-		{"other origin", http.MethodPost, map[string]string{"Origin": "https://evil.example"}, false},
-		{"scheme differs", http.MethodPost, map[string]string{"Origin": "http://git.example.com"}, false},
-		{"other port", http.MethodPost, map[string]string{"Origin": "https://git.example.com:8443"}, false},
-		{"origin with credentials", http.MethodPost, map[string]string{"Origin": "https://user@git.example.com"}, false},
-		{"no browser headers", http.MethodPost, nil, false},
-		{"conflicting headers", http.MethodPost, map[string]string{"Sec-Fetch-Site": "same-origin", "Origin": "https://evil.example"}, false},
-		{"null origin", http.MethodPost, map[string]string{"Origin": "null"}, false},
-		{"origin with a path", http.MethodPost, map[string]string{"Origin": "https://git.example.com/other"}, false},
-		{"origin with a query", http.MethodPost, map[string]string{"Origin": "https://git.example.com?x=1"}, false},
+		{"safe method", http.MethodGet, map[string]string{"Sec-Fetch-Site": "cross-site"}, true, false},
+		{"same-origin fetch", http.MethodPost, map[string]string{"Sec-Fetch-Site": "same-origin"}, true, false},
+		{"user-typed", http.MethodPost, map[string]string{"Sec-Fetch-Site": "none"}, true, false},
+		{"cross-site fetch", http.MethodPost, map[string]string{"Sec-Fetch-Site": "cross-site"}, false, false},
+		{"same-site but other host", http.MethodPost, map[string]string{"Sec-Fetch-Site": "same-site"}, false, false},
+		{"matching origin", http.MethodPost, map[string]string{"Origin": "https://git.example.com"}, true, false},
+		{"host case differs", http.MethodPost, map[string]string{"Origin": "https://GIT.Example.COM"}, true, false},
+		{"default https port", http.MethodPost, map[string]string{"Origin": "https://git.example.com:443"}, true, false},
+		{"other origin", http.MethodPost, map[string]string{"Origin": "https://evil.example"}, false, false},
+		{"scheme differs", http.MethodPost, map[string]string{"Origin": "http://git.example.com"}, false, false},
+		{"other port", http.MethodPost, map[string]string{"Origin": "https://git.example.com:8443"}, false, false},
+		{"origin with credentials", http.MethodPost, map[string]string{"Origin": "https://user@git.example.com"}, false, false},
+		{"no browser headers", http.MethodPost, nil, false, false},
+		{"conflicting headers", http.MethodPost, map[string]string{"Sec-Fetch-Site": "same-origin", "Origin": "https://evil.example"}, false, false},
+		{"null origin", http.MethodPost, map[string]string{"Origin": "null"}, false, false},
+		{"origin with a path", http.MethodPost, map[string]string{"Origin": "https://git.example.com/other"}, false, false},
+		{"origin with a query", http.MethodPost, map[string]string{"Origin": "https://git.example.com?x=1"}, false, false},
+		// A terminal with an access token sends no browser signals; a
+		// browser replaying cached Basic credentials still does, and is
+		// held to them.
+		{"token without browser headers", http.MethodPost, nil, true, true},
+		{"token from a cross-site page", http.MethodPost, map[string]string{"Sec-Fetch-Site": "cross-site"}, false, true},
+		{"token from a same-site page", http.MethodPost, map[string]string{"Sec-Fetch-Site": "same-site"}, false, true},
+		{"token from another origin", http.MethodPost, map[string]string{"Origin": "https://evil.example"}, false, true},
+		{"token with a null origin", http.MethodPost, map[string]string{"Origin": "null"}, false, true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -91,7 +100,7 @@ func TestSameOrigin(t *testing.T) {
 			for k, v := range c.headers {
 				r.Header.Set(k, v)
 			}
-			if got := a.sameOrigin(r); got != c.want {
+			if got := a.sameOrigin(r, c.token); got != c.want {
 				t.Errorf("sameOrigin = %v, want %v", got, c.want)
 			}
 		})

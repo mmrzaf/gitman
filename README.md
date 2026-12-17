@@ -94,8 +94,9 @@ Execution checks again before starting a step.
 
 Every download the image build makes is a build argument (`GO_IMAGE`,
 `RUNTIME_IMAGE`, `DOCKER_CLI_IMAGE`, `APK_MIRROR`, `GOPROXY`); see the top of the `Dockerfile`.
-Gitman's own [`.gitman.yml`](.gitman.yml) uses the public registries and module
-proxy by default; change these arguments to use your own mirrors.
+Gitman's own [`.gitman.yml`](.gitman.yml) takes `GOPROXY` and `APK_MIRROR`
+from the instance variables, so a server with its own mirrors sets them once
+there instead of in every pipeline.
 
 ## Configuration
 
@@ -354,6 +355,20 @@ gitman admin images remove [--confirm] <worker-id> <image>
 gitman admin migrate
 ```
 
+### From a checkout
+
+Inside a checkout, the same binary follows and starts its runs on the Gitman
+remote, with the access token Git already uses:
+
+```
+git push deploy main && gitman wait     # 0 passed, 1 failed, 2 cancelled, 3 no answer
+gitman status                           # what is live on each target
+gitman log [n] [--step NAME]
+gitman run [ref] | --again n | --cancel n
+```
+
+See [From a terminal](docs/user-guide.md#from-a-terminal).
+
 ## Operating it
 
 Use maintenance snapshots to keep PostgreSQL and Git state consistent. Back up
@@ -406,6 +421,9 @@ GITMAN_TEST_DATABASE_URL='postgres://postgres@localhost/gitman_test?sslmode=disa
   Docker build cache is local and bounded, not a Gitman cache service; see
   [Docker deployment](docs/operator/docker.md#build-cache).
 - **Webhooks, email and plugins.**
+- **A separate API, SDK or MCP server.** The pages are the interface: the
+  run pages answer JSON to an access token, and `gitman wait` and its siblings
+  use them.
 - **Deleting people.** People are disabled, so history keeps their names.
 - **SQLite or other databases.** PostgreSQL's notifications and row
   locking are what let web and workers coordinate without talking to

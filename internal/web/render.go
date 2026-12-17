@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"html/template"
 	"io/fs"
+	"mime"
 	"net/http"
 	"net/url"
 	"path"
@@ -193,6 +194,48 @@ func (a *App) render(w http.ResponseWriter, r *http.Request, status int, name, t
 		// storing one person's page for another.
 		h.Set("Cache-Control", "private, no-cache")
 	}
+	h.Add("Vary", "Cookie")
+	w.WriteHeader(status)
+	_, _ = w.Write(buf.Bytes())
+}
+
+type jsonKey struct{}
+
+// acceptsJSON reports whether a request lists application/json among the
+// media types it accepts.
+func acceptsJSON(r *http.Request) bool {
+	for _, header := range r.Header.Values("Accept") {
+		for _, part := range strings.Split(header, ",") {
+			media, _, err := mime.ParseMediaType(strings.TrimSpace(part))
+			if err == nil && media == "application/json" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// wantsJSON reports whether a page answers this request with JSON: it
+// asked for JSON on a route tokens reach. Every other page answers HTML,
+// whatever was asked.
+func wantsJSON(r *http.Request) bool {
+	v, _ := r.Context().Value(jsonKey{}).(bool)
+	return v
+}
+
+// writeJSON answers with one JSON document. Like a page, it is specific to
+// who asked, so no cache keeps it.
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		http.Error(w, "Internal error.", http.StatusInternalServerError)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "application/json")
+	h.Set("Cache-Control", "private, no-store")
 	h.Add("Vary", "Cookie")
 	w.WriteHeader(status)
 	_, _ = w.Write(buf.Bytes())
@@ -523,7 +566,8 @@ func (a *App) flashCookie() string { return a.cookieName("gitman_flash") }
 // to target with 303 See Other, so a refresh reloads the destination
 // instead of resubmitting the form.
 func (a *App) redirect(w http.ResponseWriter, r *http.Request, target string, kind flashKind, message string) {
-	if message != "" {
+	// A request made with an access token never gets a cookie.
+	if message != "" && tokenFrom(r) == nil {
 		data, err := json.Marshal(flash{Kind: kind, Message: message})
 		if err == nil && len(data) <= maxFlashBytes {
 			http.SetCookie(w, &http.Cookie{

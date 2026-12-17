@@ -232,11 +232,18 @@ func deleteSession(ctx context.Context, q postgres.Querier, tokenHash string) er
 	return nil
 }
 
-const tokenColumns = `id, person_id, name, scope, created_at, expires_at, last_used_at, all_repositories, ARRAY(SELECT r.name FROM token_repos tr JOIN repos r ON r.id = tr.repo_id WHERE tr.token_id = tokens.id ORDER BY r.name)`
+const tokenColumns = `tokens.id, tokens.person_id, tokens.name, tokens.scope, tokens.created_at, tokens.expires_at, tokens.last_used_at, tokens.all_repositories,
+	ARRAY(SELECT r.name FROM token_repos tr JOIN repos r ON r.id = tr.repo_id WHERE tr.token_id = tokens.id ORDER BY r.name),
+	ARRAY(SELECT r.id FROM token_repos tr JOIN repos r ON r.id = tr.repo_id WHERE tr.token_id = tokens.id ORDER BY r.name)`
+
+// tokenFields are the destinations of tokenColumns, in order.
+func tokenFields(t *AccessToken) []any {
+	return []any{&t.ID, &t.PersonID, &t.Name, &t.Scope, &t.CreatedAt, &t.ExpiresAt, &t.LastUsedAt, &t.AllRepositories, &t.Repositories, &t.RepositoryIDs}
+}
 
 func scanToken(row interface{ Scan(...any) error }) (*AccessToken, error) {
 	t := &AccessToken{}
-	if err := row.Scan(&t.ID, &t.PersonID, &t.Name, &t.Scope, &t.CreatedAt, &t.ExpiresAt, &t.LastUsedAt, &t.AllRepositories, &t.Repositories); err != nil {
+	if err := row.Scan(tokenFields(t)...); err != nil {
 		return nil, err
 	}
 	return t, nil
@@ -329,6 +336,33 @@ func useToken(ctx context.Context, q postgres.Querier, tokenHash, repositoryName
 		WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')
 	`, tokenID)
 	return p, scope, nil
+}
+
+// tokenIdentity is useToken without the repository check; see
+// Service.TokenIdentity.
+func tokenIdentity(ctx context.Context, q postgres.Querier, tokenHash string) (*Person, *AccessToken, error) {
+	t := &AccessToken{}
+	p, err := scanPerson(q.QueryRow(ctx, `
+		SELECT `+personColumns+`, `+tokenColumns+`
+		FROM tokens
+		JOIN people ON tokens.person_id = people.id
+		WHERE tokens.token_hash = $1
+		  AND tokens.expires_at > now()
+		  AND tokens.auth_generation = people.auth_generation
+		  AND people.bootstrap_expires_at IS NULL
+		  AND people.disabled_at IS NULL
+	`, tokenHash), tokenFields(t)...)
+	if err != nil {
+		if errors.Is(postgres.NormalizeNotFound(err), postgres.ErrNotFound) {
+			return nil, nil, ErrInvalidToken
+		}
+		return nil, nil, fmt.Errorf("authenticate token: %w", err)
+	}
+	_, _ = q.Exec(ctx, `
+		UPDATE tokens SET last_used_at = now()
+		WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')
+	`, t.ID)
+	return p, t, nil
 }
 
 func deleteExpiredSessions(ctx context.Context, q postgres.Querier) (int64, error) {

@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mmrzaf/gitman/internal/apperr"
 	"github.com/mmrzaf/gitman/internal/auth"
 )
 
@@ -194,6 +195,74 @@ func (a *App) withSession(w http.ResponseWriter, r *http.Request) (*http.Request
 	ctx = context.WithValue(ctx, sessionTokenKey{}, cookie.Value)
 	ctx = context.WithValue(ctx, sessionIDKey{}, sessionID)
 	return r.WithContext(ctx), nil
+}
+
+type tokenKey struct{}
+
+// tokenCredential is the access token a request signed in with: the token
+// itself, for its scope and repositories, and what was sent, so that a
+// long stream can authenticate it again.
+type tokenCredential struct {
+	token    *auth.AccessToken
+	username string
+	secret   string
+}
+
+// withToken signs a request in with an access token sent as HTTP Basic
+// credentials, as Git sends it. A token that does not authenticate is
+// refused outright, never passed on as a signed-out request, and without
+// a challenge: a browser must not open a password dialog for it.
+func (a *App) withToken(r *http.Request, username, secret string) (*http.Request, error) {
+	check, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	person, token, err := a.authenticateToken(check, username, secret)
+	if err != nil {
+		return r, err
+	}
+	ctx := context.WithValue(r.Context(), personKey{}, person)
+	ctx = context.WithValue(ctx, tokenKey{}, &tokenCredential{token: token, username: username, secret: secret})
+	return r.WithContext(ctx), nil
+}
+
+func (a *App) authenticateToken(ctx context.Context, username, secret string) (*auth.Person, *auth.AccessToken, error) {
+	person, token, err := a.people.TokenIdentity(ctx, secret)
+	switch {
+	case errors.Is(err, auth.ErrInvalidToken):
+		return nil, nil, apperr.New(apperr.KindUnauthenticated,
+			"The access token is invalid, expired or revoked, or belongs to a disabled person.")
+	case err != nil:
+		return nil, nil, err
+	case !strings.EqualFold(username, person.Username):
+		return nil, nil, apperr.New(apperr.KindUnauthenticated, "The access token belongs to a different person.")
+	}
+	return person, token, nil
+}
+
+// tokenFrom returns the access token a request signed in with, or nil for
+// a browser session or a signed-out request.
+func tokenFrom(r *http.Request) *auth.AccessToken {
+	if c, ok := r.Context().Value(tokenKey{}).(*tokenCredential); ok {
+		return c.token
+	}
+	return nil
+}
+
+// tokenName names the access token a request carries, empty for a session.
+func tokenName(r *http.Request) string {
+	if token := tokenFrom(r); token != nil {
+		return token.Name
+	}
+	return ""
+}
+
+// signedIn returns who a request is from as it stands now, by its session
+// or its access token, for a stream that must not outlive a revocation.
+func (a *App) signedIn(ctx context.Context, r *http.Request) (*auth.Person, *auth.AccessToken, error) {
+	if c, ok := r.Context().Value(tokenKey{}).(*tokenCredential); ok {
+		return a.authenticateToken(ctx, c.username, c.secret)
+	}
+	person, err := a.people.SessionPerson(ctx, sessionTokenFrom(r))
+	return person, nil, err
 }
 
 // personFrom returns the signed-in person, or nil.

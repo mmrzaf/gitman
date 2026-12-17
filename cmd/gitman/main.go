@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"sort"
@@ -51,6 +52,11 @@ var commands = map[string]command{
 		summary: "check a live installation without changing it",
 		run:     runDoctor,
 	},
+	"status": {summary: "show what is live on each target of this checkout's repository", run: runStatus},
+	"runs":   {summary: "list this checkout's repository's recent runs", run: runRuns},
+	"wait":   {summary: "wait for a run, or for the runs of HEAD's commit", run: runWait},
+	"log":    {summary: "print a run's output", run: runLog},
+	"run":    {summary: "start, re-run or cancel a run, and wait for it", run: runRun},
 }
 
 func main() {
@@ -68,11 +74,23 @@ func main() {
 	}
 
 	if err := cmd.run(os.Args[2:]); err != nil {
-		if !errors.Is(err, errHookFailed) && !errors.Is(err, errDoctorFailed) {
-			fmt.Fprintf(os.Stderr, "gitman: %v\n", err)
-		}
-		os.Exit(1)
+		os.Exit(report(err, os.Stderr))
 	}
+}
+
+// report prints a command's error, unless the command has already said
+// what went wrong, and returns the process's exit code: an exitError's
+// own, or 1.
+func report(err error, stderr io.Writer) int {
+	code := 1
+	var exit *exitError
+	if errors.As(err, &exit) {
+		code, err = exit.code, exit.err
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "gitman: %v\n", err)
+	}
+	return code
 }
 
 func printUsage() {

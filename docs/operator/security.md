@@ -33,6 +33,40 @@ at most 365 days. Repository permissions still apply on every Git request.
 Live streams recheck credentials and permissions before each batch and
 close after revocation.
 
+### Access tokens on the web
+
+An access token also reaches a short, fixed list of pages, so a terminal can
+follow and start runs with the credential Git already uses. Sent as HTTP Basic
+credentials, as Git sends it, a token reaches only:
+
+- `GET /{repo}`: the repository's targets, deployments and refs;
+- `GET /{repo}/runs`, `GET /{repo}/runs/{n}`, `GET /{repo}/runs/{n}/log`;
+- `POST /{repo}/runs`, `POST /{repo}/runs/{n}/again`, `POST /{repo}/runs/{n}/cancel`;
+- `GET /events`, the live stream those pages follow.
+
+Every other page ignores the `Authorization` header and answers as it would a
+signed-out browser: the account page where tokens are made, settings, secrets,
+variables, people and every other admin page. A read token can read these
+routes; the three POSTs take a write token, and then the same right to push to
+the run's ref that the page's buttons take. A token limited to some
+repositories finds every other repository missing, exactly as a repository
+nobody can read. A request that carries a token never reads, clears or gets a
+cookie. A token that is invalid, expired or revoked, or a username that is not
+its owner's, is answered `401` without a `WWW-Authenticate` challenge, so a
+browser never opens a password dialog. The live stream authenticates the token
+again before every batch and closes once it is revoked.
+
+A page asked for `application/json` on one of these routes answers JSON built
+from the same data as the HTML, and its errors are JSON with a `category`, a
+`message` and whether a retry may help. The JSON fields are only ever added to.
+They are defined once, as Go types beside the handlers that encode them, and
+the `gitman` command decodes into those same types; there is no separate
+contract file or API.
+
+Every response carries a `Gitman-Version` header, including to a visitor who has
+not signed in, so the command line can tell a Gitman server from another Git
+host before sending it a credential.
+
 The account page lists every signed-in browser with its sign-in time, address,
 user agent, last-seen time and expiry; its opaque session ID is used to revoke it
 without exposing the cookie. Admins see all sessions under **Sessions** and can
@@ -186,6 +220,13 @@ are no separate per-form CSRF tokens to keep in sync. Git's smart HTTP
 POST routes authenticate with HTTP Basic access tokens instead of a session
 cookie, so they are outside this check; a token is not sent by a browser
 automatically and an attacker cannot make a forged request carry it.
+
+The run routes an [access token reaches](#access-tokens-on-the-web) accept a
+POST carrying a token without either header, since a terminal sends neither.
+A browser that does send them is still held to them, token or not: once Git's
+challenge has asked for a token, a browser may keep it and replay it, so a
+cross-site or same-site `Sec-Fetch-Site`, or another site's `Origin`, is
+refused even with Basic credentials.
 
 ## Cookies and proxies
 

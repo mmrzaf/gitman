@@ -506,6 +506,18 @@ func (s *Service) Authenticate(ctx context.Context, plain, repositoryName string
 	return useToken(ctx, s.db.Q, token.Hash(plain), repositoryName)
 }
 
+// TokenIdentity resolves a plain access token to its owner and the token,
+// for the web routes a token reaches. Unlike Authenticate it does not
+// check a repository: the caller checks every repository it touches with
+// AccessToken.Reaches, so it can answer a token for another repository
+// exactly as it answers a repository that does not exist.
+func (s *Service) TokenIdentity(ctx context.Context, plain string) (*Person, *AccessToken, error) {
+	if plain == "" {
+		return nil, nil, ErrInvalidToken
+	}
+	return tokenIdentity(ctx, s.db.Q, token.Hash(plain))
+}
+
 // PruneExpiredSessions deletes sessions past their expiry and returns
 // how many. Expired sessions already fail to authenticate; this only
 // keeps the table from growing.
