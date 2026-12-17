@@ -517,8 +517,11 @@ type ImageOperationResult struct {
 
 // ImageOperation is one durable request to a worker host.
 type ImageOperation struct {
-	ID             string             `json:"id"`
-	EngineID       string             `json:"host_id"`
+	ID       string `json:"id"`
+	EngineID string `json:"host_id"`
+	// Hostname is the host's name as its last inventory gave it, empty
+	// when no inventory has named it.
+	Hostname       string             `json:"hostname,omitempty"`
 	WorkerID       string             `json:"worker_id,omitempty"`
 	Kind           ImageOperationKind `json:"kind"`
 	ActorID        string             `json:"actor_id,omitempty"`

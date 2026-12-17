@@ -59,10 +59,13 @@ func TestImagesPageShowsInventoryMissingCacheAndTabs(t *testing.T) {
 	}
 
 	resp, body = admin.do(http.MethodGet, "/operations", nil, nil)
-	expect(t, resp, body, http.StatusOK, "Image operations", "image.prune", "pending")
+	expect(t, resp, body, http.StatusOK, "Image operations", "Prune images", `<span title="engine-1">host</span>`, "pending")
+	if strings.Contains(body, "image.prune") {
+		t.Error("the operations page shows an operation's internal kind")
+	}
 
 	resp, body = admin.do(http.MethodGet, "/workers", nil, nil)
-	expect(t, resp, body, http.StatusOK, "Recent image operations", "image.prune", "pending")
+	expect(t, resp, body, http.StatusOK, "Recent image operations", "Prune images", "pending")
 
 	resp, body = admin.do(http.MethodGet, "/workers?plan=engine-1", nil, nil)
 	expect(t, resp, body, http.StatusOK, "Prune plan for host", "This would remove", "app:old", "Prune these images", "within the newest 1 tags", `name="target" value="app:old|sha256:old"`)

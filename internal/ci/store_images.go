@@ -327,7 +327,8 @@ func insertImageOperation(ctx context.Context, tx postgres.Tx, id, engineID, act
 
 const imageOperationColumns = `
 	o.id, o.engine_id, COALESCE(o.worker_id, ''), COALESCE(o.actor_id, ''), COALESCE(p.username, ''),
-	o.kind, o.payload, o.created_at, o.claimed_at, o.completed_at, o.attempts, o.error, COALESCE(o.result, '{}'::jsonb)
+	o.kind, o.payload, o.created_at, o.claimed_at, o.completed_at, o.attempts, o.error, COALESCE(o.result, '{}'::jsonb),
+	COALESCE(h.hostname, '')
 `
 
 func scanImageOperation(row interface{ Scan(...any) error }) (*ImageOperation, error) {
@@ -335,7 +336,7 @@ func scanImageOperation(row interface{ Scan(...any) error }) (*ImageOperation, e
 	var kind string
 	var payload, result []byte
 	if err := row.Scan(&op.ID, &op.EngineID, &op.WorkerID, &op.ActorID, &op.Actor, &kind, &payload,
-		&op.CreatedAt, &op.ClaimedAt, &op.CompletedAt, &op.Attempts, &op.Error, &result); err != nil {
+		&op.CreatedAt, &op.ClaimedAt, &op.CompletedAt, &op.Attempts, &op.Error, &result, &op.Hostname); err != nil {
 		return nil, err
 	}
 	op.Kind = ImageOperationKind(kind)
@@ -359,6 +360,7 @@ func selectImageOperations(ctx context.Context, q postgres.Querier, limit int) (
 		SELECT `+imageOperationColumns+`
 		FROM repository_operations o
 		LEFT JOIN people p ON p.id = o.actor_id
+		LEFT JOIN image_hosts h ON h.host_id = o.engine_id
 		WHERE o.kind = ANY($1::text[])
 		ORDER BY o.created_at DESC, o.id DESC
 		LIMIT $2
@@ -383,6 +385,7 @@ func selectImageOperation(ctx context.Context, q postgres.Querier, id string) (*
 		SELECT `+imageOperationColumns+`
 		FROM repository_operations o
 		LEFT JOIN people p ON p.id = o.actor_id
+		LEFT JOIN image_hosts h ON h.host_id = o.engine_id
 		WHERE o.id = $1
 	`, id))
 	if err != nil {
@@ -419,7 +422,7 @@ func claimImageOperation(ctx context.Context, tx postgres.Tx, engineID, workerID
 		)
 		RETURNING o.id, o.engine_id, COALESCE(o.worker_id, ''), COALESCE(o.actor_id, ''), '',
 		          o.kind, o.payload, o.created_at, o.claimed_at, o.completed_at, o.attempts, o.error,
-		          COALESCE(o.result, '{}'::jsonb)
+		          COALESCE(o.result, '{}'::jsonb), ''
 	`, engineID, workerID, imageOperationKinds))
 	if err != nil {
 		return nil, postgres.NormalizeNotFound(err)

@@ -26,6 +26,8 @@ Each release's section is also its GitHub release notes.
   trimming was off.
 - A Docker host is named as Docker names it. A worker running in a container
   showed the container's ID as the host's name.
+- The Workers and Operations pages name operations ("Prune images", "Trim
+  build cache") and hosts, instead of showing internal kinds and IDs.
 
 ## [1.3.0] - 2026-12-17
 
