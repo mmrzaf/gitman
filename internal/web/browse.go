@@ -3,7 +3,6 @@ package web
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -445,18 +444,8 @@ func (a *App) treePaths(w http.ResponseWriter, r *http.Request) error {
 	if err := walk.dir(ctx, commit.Tree, ""); err != nil {
 		return err
 	}
-	return writeJSON(w, walk.paths)
-}
-
-func writeJSON(w http.ResponseWriter, v any) error {
-	data, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-cache")
-	_, err = w.Write(data)
-	return err
+	writeJSON(w, http.StatusOK, walk.paths)
+	return nil
 }
 
 // treeWalk collects the file paths of a tree, stopping at maxTreePaths

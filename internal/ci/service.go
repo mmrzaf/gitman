@@ -40,11 +40,12 @@ func (s *Service) LatestHeadRunPerRef(ctx context.Context, repoID string) (map[s
 	return selectLatestHeadRunPerRef(ctx, s.db.Q, repoID)
 }
 
-// RunsForRepo returns a page of a repository's runs, newest first. before,
-// when nonzero, limits it to runs numbered lower than it, for paging
-// backward through history.
-func (s *Service) RunsForRepo(ctx context.Context, repoID string, before int64, limit int) ([]Summary, error) {
-	return selectRunsForRepo(ctx, s.db.Q, repoID, before, limit)
+// RunsForRepo returns a page of a repository's runs, newest first. commit,
+// when not empty, limits it to the runs of that commit; before, when
+// nonzero, to runs numbered lower than it, for paging backward through
+// history.
+func (s *Service) RunsForRepo(ctx context.Context, repoID, commit string, before int64, limit int) ([]Summary, error) {
+	return selectRunsForRepo(ctx, s.db.Q, repoID, commit, before, limit)
 }
 
 // RunsOfRef returns the newest limit runs of one branch or tag, newest
@@ -421,6 +422,9 @@ type StartParams struct {
 	RefKind  git.Kind
 	RefName  string
 	PersonID string
+	// TokenName names the access token the person started the run with,
+	// empty from a browser.
+	TokenName string
 	// Decision is what the repository's rules allow this person on this
 	// ref; the caller has already checked that they may push to it.
 	Decision repo.Decision
@@ -459,7 +463,7 @@ func (s *Service) Start(ctx context.Context, p StartParams) (*Created, error) {
 		var err error
 		run, err = s.CreateTx(ctx, tx, CreateParams{
 			RepoID: p.RepoID, Commit: p.Commit, RefKind: p.RefKind, RefName: p.RefName,
-			Trigger: TriggerManual, PersonID: p.PersonID,
+			Trigger: TriggerManual, PersonID: p.PersonID, TokenName: p.TokenName,
 			Pipeline: data, PipelineProblem: problem, Decision: p.Decision,
 		})
 		return err

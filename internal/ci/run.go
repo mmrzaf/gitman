@@ -55,6 +55,9 @@ type CreateParams struct {
 	Trigger Trigger
 	// PersonID is who pushed or who started the run by hand.
 	PersonID string
+	// TokenName names the access token a run started by hand was started
+	// with, and is empty when it was started from a browser.
+	TokenName string
 	// PushID links a push-triggered run to the push that caused it.
 	PushID string
 	// Pipeline is the content of the pipeline file at Commit, and
@@ -95,8 +98,9 @@ type Summary struct {
 	// deploy step, rather than run completion, records a deployment.
 	Target string
 	// Actor is who triggered the run: who pushed, or who started it by
-	// hand.
+	// hand. Token names the access token they started it with, if any.
 	Actor      string
+	Token      string
 	QueuedAt   time.Time
 	StartedAt  *time.Time
 	FinishedAt *time.Time

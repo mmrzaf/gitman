@@ -64,6 +64,16 @@ keyset cursors. SSE subscriptions have per-person/global limits and repeatedly
 check credentials and repository access. Live requests return only named HTML
 regions; refreshes are coalesced and bounded. Logs and downloads are streamed.
 
+The pages are also the interface for scripts and the `gitman` command line.
+The repository overview, the run pages and the live stream answer JSON to a
+request that asks for it, encoded from the same page data as the HTML, and
+accept an access token as HTTP Basic credentials. One registration marker in
+the route table decides which routes do; the page wrapper resolves the token
+where it resolves a session, and repository resolution checks the token's
+repository list beside read access. The command line finds the server among a
+checkout's Git remotes and borrows Git's stored credential. See
+[access tokens on the web](operator/security.md#access-tokens-on-the-web).
+
 The supported worker profile is trusted: access to its Docker socket is equivalent
 to root on the host. Resource limits do not make untrusted pipelines safe. See
 [security](operator/security.md), [configuration](operator/configuration.md) and

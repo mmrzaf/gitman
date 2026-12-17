@@ -28,8 +28,9 @@ func (a *App) repoByName(r *http.Request) (*reposvc.Repo, error) {
 //
 // This is the one place every page and settings handler resolves a
 // repository by name, so it is the one place read access is checked: to
-// anyone who cannot read a restricted repository, it does not exist —
-// the same not-found error as a name nobody has ever used.
+// anyone who cannot read a restricted repository, or whose access token
+// does not reach it, it does not exist — the same not-found error as a
+// name nobody has ever used.
 func (a *App) repoNamed(r *http.Request, name string) (*reposvc.Repo, error) {
 	notFound := apperr.New(apperr.KindNotFound, "There is no repository named \u201c"+name+"\u201d.")
 	repo, err := a.repos.GetByName(r.Context(), name)
@@ -38,6 +39,9 @@ func (a *App) repoNamed(r *http.Request, name string) (*reposvc.Repo, error) {
 			return nil, notFound
 		}
 		return nil, err
+	}
+	if token := tokenFrom(r); token != nil && !token.Reaches(repo.ID) {
+		return nil, notFound
 	}
 	person := personFrom(r)
 	readable, err := a.repos.CanRead(r.Context(), repo, person.ID, person.IsAdmin)

@@ -14,6 +14,7 @@ The `gitman` binary picks its role from its first argument.
 | `gitman doctor` | Check config, data, database, Docker and workers without changing anything. |
 | `gitman restore <backup-directory>` | Verify and restore a maintenance snapshot into empty destinations. |
 | `gitman version` | Print the Gitman version (`gitman <version>`). |
+| `gitman status` / `runs` / `wait` / `log` / `run` | Follow and start a checkout's runs on its Gitman remote. See [Run commands](#run-commands). |
 
 ## `gitman admin`
 
@@ -163,3 +164,53 @@ Flags go before the positional arguments.
   compares the live tables, columns, indexes and constraints with what this
   version's migrations produce, so a change made by hand fails it even when
   every migration is recorded as applied.
+
+## Run commands
+
+These run inside a Git checkout, on a person's own machine or in a deploy
+script, and talk to the Gitman server the checkout pushes to. They need no
+configuration:
+
+- **The server** is the one remote whose HTTP(S) push address answers as Gitman
+  (every Gitman response carries a `Gitman-Version` header, checked without
+  credentials). With none or several, the command names the remotes and exits
+  3; choose one with `--remote NAME`.
+- **The credential** is the one Git stores for that remote, read with
+  `git credential fill`: the person's username and an access token. Git is told
+  not to prompt, so a remote Git has no credential for fails at once. The
+  commands never take a token as an argument, store one, or print one.
+
+| Command | Purpose |
+|---|---|
+| `gitman status [--remote NAME] [--json]` | Each target's deployed version, commit, source ref, run, who and when, and how far the ref it follows has moved. |
+| `gitman runs [--remote NAME] [--json]` | The newest page of the repository's runs. |
+| `gitman wait [--remote NAME] [--json] [n]` | Follow run *n* to its end. Without *n*, follow the newest run of HEAD's commit on each branch or tag. |
+| `gitman log [--remote NAME] [--step NAME] [n]` | Print run *n*'s output (default: the newest run of HEAD's commit), every step's under a header, or one step's. |
+| `gitman run [--remote NAME] [--json] [ref]` | Start a run of a branch or tag (default: the current branch), as the **Run** button does, then wait for it. A name that is both a branch and a tag needs `refs/heads/` or `refs/tags/`. |
+| `gitman run --again n` | Run run *n*'s commit again for its ref, as **Run again** does, then wait. Run again on an older run is a rollback. |
+| `gitman run --cancel n` | Cancel run *n*. |
+
+`wait`, and `run` while it waits, print why a queued run is held, once; each
+step as it finishes, with its duration; and at the end each run's outcome and
+address. For a failed run they also print the last 40 lines of the failed step.
+With `--json`, progress goes to standard error and standard output gets the
+final runs as a JSON array; `status`, `runs` and `run --cancel` print the
+server's JSON. JSON fields are only ever added.
+
+`status`, `runs`, `wait` and `log` take a read or write token. `run` takes a
+write token and the right to push to the ref. A token limited to other
+repositories finds nothing.
+
+Exit codes:
+
+| Code | Meaning |
+|---|---|
+| 0 | Every run followed passed; for other commands, the answer was printed. |
+| 1 | A run failed. |
+| 2 | A run was cancelled, and none failed. |
+| 3 | No answer: no Gitman remote, no stored credential, a refused request, a server that cannot be reached, or a usage error. |
+| 130 | Ctrl-C. Watching stops; the run goes on. |
+
+Results go to standard output and diagnostics to standard error. If the server
+runs another Gitman version, the command says so once on standard error and
+carries on.

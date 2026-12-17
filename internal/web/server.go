@@ -26,10 +26,20 @@ func (a *App) ready(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintln(w, "ok")
 }
 
-// Run serves until ctx is done, then shuts down gracefully.
+// Run listens on the configured port and serves until ctx is done.
 func (a *App) Run(ctx context.Context) error {
+	addr := net.JoinHostPort("", strconv.Itoa(a.cfg.Port))
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	return a.Serve(ctx, ln)
+}
+
+// Serve serves on ln until ctx is done, then shuts down gracefully. It
+// closes ln.
+func (a *App) Serve(ctx context.Context, ln net.Listener) error {
 	srv := &http.Server{
-		Addr:              net.JoinHostPort("", strconv.Itoa(a.cfg.Port)),
 		Handler:           a.handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
@@ -49,8 +59,8 @@ func (a *App) Run(ctx context.Context) error {
 
 	errs := make(chan error, 1)
 	go func() {
-		a.log.Info("listening", "addr", srv.Addr, "public_url", a.cfg.PublicURL)
-		errs <- srv.ListenAndServe()
+		a.log.Info("listening", "addr", ln.Addr().String(), "public_url", a.cfg.PublicURL)
+		errs <- srv.Serve(ln)
 	}()
 
 	select {

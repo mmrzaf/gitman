@@ -37,7 +37,13 @@ func setSecurityHeaders(h http.Header, secure bool) {
 // accompany POST requests from older or unusual browsers, so missing
 // headers are not proof that a request did not come from a browser.
 // Git's token-authenticated HTTP transport is handled separately.
-func (a *App) sameOrigin(r *http.Request) bool {
+//
+// A request carrying an access token on a route tokens reach is the one
+// exception: a terminal sends neither signal, and a token is not ambient
+// the way a cookie is. A browser that sends the signals is still held to
+// them, because browsers also cache Basic credentials once Git's
+// challenge has asked for them, and replay them across sites.
+func (a *App) sameOrigin(r *http.Request, token bool) bool {
 	switch r.Method {
 	case http.MethodGet, http.MethodHead, http.MethodOptions:
 		return true
@@ -50,7 +56,7 @@ func (a *App) sameOrigin(r *http.Request) bool {
 	}
 	origin := r.Header.Get("Origin")
 	if origin == "" {
-		return fetch != ""
+		return fetch != "" || token
 	}
 	got, ok := normalizeOrigin(origin)
 	if !ok {
@@ -167,6 +173,18 @@ func peerAddr(r *http.Request) (netip.Addr, bool) {
 		return netip.Addr{}, false
 	}
 	return addr.Unmap(), true
+}
+
+// VersionHeader names the running Gitman version on every response, so a
+// command-line client can tell a Gitman server from any other Git host
+// before it sends a credential, and can notice a version it differs from.
+const VersionHeader = "Gitman-Version"
+
+func (a *App) versioned(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(VersionHeader, a.version)
+		next.ServeHTTP(w, r)
+	})
 }
 
 type clientIPKey struct{}

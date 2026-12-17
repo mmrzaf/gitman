@@ -56,6 +56,9 @@ type RepoEntry struct {
 	RunStatus string
 	RunTarget string
 	Deployed  bool
+	// Token names the access token a run that finished was started with,
+	// if any.
+	Token string
 
 	// Count is how many refs this line is about: one, unless a push made so
 	// many of the same change that they are one line. Names are the first

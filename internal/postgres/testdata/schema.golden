@@ -162,6 +162,7 @@ column runs.queued_at timestamp with time zone null=NO default=now()
 column runs.started_at timestamp with time zone null=YES default=
 column runs.finished_at timestamp with time zone null=YES default=
 column runs.instance_variables jsonb null=NO default='{}'::jsonb
+column runs.token_name text null=NO default=''::text
 column schema_migrations.version bigint null=NO default=
 column schema_migrations.name text null=NO default=
 column schema_migrations.checksum text null=NO default=
@@ -393,6 +394,7 @@ constraint runs runs_repo_id_number_key UNIQUE (repo_id, number)
 constraint runs runs_running_on_a_worker CHECK (((status <> 'running'::text) OR ((started_at IS NOT NULL) AND (worker_id IS NOT NULL))))
 constraint runs runs_status_check CHECK ((status = ANY (ARRAY['queued'::text, 'running'::text, 'passed'::text, 'failed'::text, 'cancelled'::text])))
 constraint runs runs_timeout_ns_check CHECK ((timeout_ns >= 0))
+constraint runs runs_token_name_check CHECK ((char_length(token_name) <= 100))
 constraint runs runs_trigger_check CHECK ((trigger = ANY (ARRAY['push'::text, 'manual'::text])))
 constraint runs runs_triggered_by_fkey FOREIGN KEY (triggered_by) REFERENCES people(id) ON DELETE SET NULL
 constraint runs runs_worker_id_fkey FOREIGN KEY (worker_id) REFERENCES workers(id) ON DELETE SET NULL

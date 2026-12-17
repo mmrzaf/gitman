@@ -153,6 +153,24 @@ const query = (page) => new URL(page.url()).searchParams;
   await run.waitForTimeout(3000);
   const n1 = await lines();
   check("output appends within a step without a reload", n1 > n0 && run.url() === url, `${n0} → ${n1} lines`);
+
+  // Between step changes nothing is re-rendered, yet the run's time and its
+  // running step's keep counting, together.
+  const seconds = (text) => {
+    let m;
+    if (text === "<1s") return 0;
+    if ((m = /^(\d+)s$/.exec(text))) return +m[1];
+    if ((m = /^(\d+)m (\d+)s$/.exec(text))) return +m[1] * 60 + +m[2];
+    if ((m = /^(\d+)h (\d+)m$/.exec(text))) return +m[1] * 3600 + +m[2] * 60;
+    return NaN;
+  };
+  const timers = async () => (await run.evaluate(() => [".run-facts [data-elapsed]", ".step.is-running [data-elapsed]"]
+    .map((selector) => document.querySelector(selector)?.textContent ?? ""))).map(seconds);
+  const [run0, step0] = await timers();
+  await run.waitForTimeout(3200);
+  const [run1, step1] = await timers();
+  check("the run's and the running step's times tick by themselves, together",
+    run1 - run0 >= 3 && step1 - step0 >= 3 && run1 - step1 === run0 - step0, `run ${run0}→${run1}s, step ${step0}→${step1}s`);
   const atEnd = () => run.locator("[data-log]").evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 30);
   check("the log follows new output while at its end", await atEnd());
 

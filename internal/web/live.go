@@ -135,10 +135,27 @@ func (h *hub) run(ctx context.Context, listen ListenFunc, failed func(error)) {
 // its events.
 var runIDPattern = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
 
-// mustReadRun reports a not-found error unless person can read the
+// viewer is who a stream answers to: the person, and the access token
+// they signed in with, if they did.
+type viewer struct {
+	person *auth.Person
+	token  *auth.AccessToken
+}
+
+// canRead reports whether the viewer may read a repository by its ID. A
+// token limited to other repositories reads it no more than a person who
+// cannot.
+func (a *App) canRead(ctx context.Context, repoID string, v viewer) (bool, error) {
+	if v.token != nil && !v.token.Reaches(repoID) {
+		return false, nil
+	}
+	return a.repos.CanReadID(ctx, repoID, v.person.ID, v.person.IsAdmin)
+}
+
+// mustReadRun reports a not-found error unless the viewer can read the
 // repository runID belongs to, so a run stream reveals nothing about a
 // run in a repository they cannot read.
-func (a *App) mustReadRun(ctx context.Context, runID string, person *auth.Person) error {
+func (a *App) mustReadRun(ctx context.Context, runID string, v viewer) error {
 	repoID, err := a.ci.RepoIDForRun(ctx, runID)
 	if err != nil {
 		if errors.Is(err, postgres.ErrNotFound) {
@@ -146,7 +163,7 @@ func (a *App) mustReadRun(ctx context.Context, runID string, person *auth.Person
 		}
 		return err
 	}
-	readable, err := a.repos.CanReadID(ctx, repoID, person.ID, person.IsAdmin)
+	readable, err := a.canRead(ctx, repoID, v)
 	if err != nil {
 		return err
 	}
@@ -157,7 +174,7 @@ func (a *App) mustReadRun(ctx context.Context, runID string, person *auth.Person
 }
 
 // mustReadStep is mustReadRun for a step ID.
-func (a *App) mustReadStep(ctx context.Context, stepID string, person *auth.Person) error {
+func (a *App) mustReadStep(ctx context.Context, stepID string, v viewer) error {
 	repoID, err := a.ci.RepoIDForStep(ctx, stepID)
 	if err != nil {
 		if errors.Is(err, postgres.ErrNotFound) {
@@ -165,7 +182,7 @@ func (a *App) mustReadStep(ctx context.Context, stepID string, person *auth.Pers
 		}
 		return err
 	}
-	readable, err := a.repos.CanReadID(ctx, repoID, person.ID, person.IsAdmin)
+	readable, err := a.canRead(ctx, repoID, v)
 	if err != nil {
 		return err
 	}
@@ -184,7 +201,7 @@ func (a *App) mustReadStep(ctx context.Context, stepID string, person *auth.Pers
 // output as "log" events, each carrying its sequence number as its event
 // ID so a reconnecting browser resumes exactly where it stopped.
 func (a *App) events(w http.ResponseWriter, r *http.Request) error {
-	person := personFrom(r)
+	v := viewer{person: personFrom(r), token: tokenFrom(r)}
 	runID := r.URL.Query().Get("run")
 	repoID := r.URL.Query().Get("repo")
 	stepID := r.URL.Query().Get("step")
@@ -194,7 +211,7 @@ func (a *App) events(w http.ResponseWriter, r *http.Request) error {
 	setup, endSetup := context.WithTimeout(r.Context(), 15*time.Second)
 	defer endSetup()
 	if repoID != "" {
-		readable, err := a.repos.CanReadID(setup, repoID, person.ID, person.IsAdmin)
+		readable, err := a.canRead(setup, repoID, v)
 		if err != nil {
 			if !errors.Is(err, postgres.ErrNotFound) {
 				return err
@@ -209,12 +226,12 @@ func (a *App) events(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	if runID != "" {
-		if err := a.mustReadRun(setup, runID, person); err != nil {
+		if err := a.mustReadRun(setup, runID, v); err != nil {
 			return err
 		}
 	}
 	if stepID != "" {
-		if err := a.mustReadStep(setup, stepID, person); err != nil {
+		if err := a.mustReadStep(setup, stepID, v); err != nil {
 			return err
 		}
 	}
@@ -227,7 +244,7 @@ func (a *App) events(w http.ResponseWriter, r *http.Request) error {
 		after = v
 	}
 
-	release, admitted := a.hub.admit(person.ID)
+	release, admitted := a.hub.admit(v.person.ID)
 	if !admitted {
 		w.Header().Set("Retry-After", "10")
 		w.WriteHeader(http.StatusTooManyRequests)
@@ -252,26 +269,27 @@ func (a *App) events(w http.ResponseWriter, r *http.Request) error {
 	if _, err := fmt.Fprint(w, "retry: 3000\n\n"); err != nil {
 		return nil
 	}
-	// Re-resolve the session and permissions before each output batch. A
-	// captured Person must never keep an obsolete admin grant alive.
+	// Re-resolve the session or access token and permissions before each
+	// output batch. A captured Person must never keep an obsolete admin
+	// grant alive, nor a revoked or expired token a stream.
 	authorized := func() bool {
 		check, stop := context.WithTimeout(ctx, liveWriteTimeout)
 		defer stop()
-		fresh, err := a.people.SessionPerson(check, sessionTokenFrom(r))
+		person, token, err := a.signedIn(check, r)
 		if err != nil {
 			return false
 		}
-		person = fresh
+		v = viewer{person: person, token: token}
 		if repoID != "" {
-			readable, err := a.repos.CanReadID(check, repoID, person.ID, person.IsAdmin)
+			readable, err := a.canRead(check, repoID, v)
 			if err != nil || !readable {
 				return false
 			}
 		}
-		if runID != "" && a.mustReadRun(check, runID, person) != nil {
+		if runID != "" && a.mustReadRun(check, runID, v) != nil {
 			return false
 		}
-		if stepID != "" && a.mustReadStep(check, stepID, person) != nil {
+		if stepID != "" && a.mustReadStep(check, stepID, v) != nil {
 			return false
 		}
 		return true
@@ -373,7 +391,7 @@ func (a *App) events(w http.ResponseWriter, r *http.Request) error {
 				// about a repository is only signalled to someone who
 				// can read it.
 				if n.payload != "" {
-					if readable, err := a.repos.CanReadID(ctx, n.payload, person.ID, person.IsAdmin); err != nil || !readable {
+					if readable, err := a.canRead(ctx, n.payload, v); err != nil || !readable {
 						continue
 					}
 				}
@@ -389,7 +407,7 @@ func (a *App) events(w http.ResponseWriter, r *http.Request) error {
 					if err != nil {
 						continue
 					}
-					if readable, err := a.repos.CanReadID(ctx, repoID, person.ID, person.IsAdmin); err != nil || !readable {
+					if readable, err := a.canRead(ctx, repoID, v); err != nil || !readable {
 						continue
 					}
 				}

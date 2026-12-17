@@ -173,3 +173,22 @@ func TestQueuedBlockFollowsWorkerRestart(t *testing.T) {
 		t.Fatalf("restarted worker could not claim the old run: %+v, %v", claim, err)
 	}
 }
+
+// A page reads a run as queued, then asks why it is held; a worker may
+// claim it in between. The run is then held by nothing, not missing.
+func TestQueuedBlockOfAClaimedRunIsNone(t *testing.T) {
+	ctx := context.Background()
+	db := pgtest.Open(t)
+	seedRepo(t, db, "r1", "demo")
+	svc := NewService(db)
+	run := createQueuedRun(t, db, svc, false)
+	if err := svc.RegisterWorker(ctx, "w1", "host"); err != nil {
+		t.Fatal(err)
+	}
+	if claim, err := svc.ClaimNext(ctx, "w1", time.Hour, []string{"alpine:3.20"}); err != nil || claim == nil {
+		t.Fatalf("ClaimNext = %+v, %v", claim, err)
+	}
+	if b, err := svc.QueuedBlock(ctx, run.ID); b != nil || err != nil {
+		t.Fatalf("QueuedBlock of a claimed run = %+v, %v; want nil, nil", b, err)
+	}
+}

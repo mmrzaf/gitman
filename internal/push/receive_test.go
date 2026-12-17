@@ -504,6 +504,7 @@ func TestApplyPushSaysWhyARefStartedNoRun(t *testing.T) {
 	out := f.out.String()
 	for _, want := range []string{
 		"run #1 queued for branch main",
+		`Gitman: follow with "gitman wait"`,
 		`no run for branch develop: no ref rule matches it, and only a rule with "run" on starts one.`,
 		`no run for branch release/1: the rule for branch "release/*" does not have "run" on.`,
 	} {
@@ -513,6 +514,25 @@ func TestApplyPushSaysWhyARefStartedNoRun(t *testing.T) {
 	}
 	if strings.Contains(out, "no run for branch main") {
 		t.Errorf("a ref that ran was reported as not running:\n%s", out)
+	}
+	if n := strings.Count(out, "gitman wait"); n != 1 {
+		t.Errorf("the follow hint appears %d times, want once:\n%s", n, out)
+	}
+}
+
+// A push that queued no run has nothing to follow, so it gets no hint.
+func TestApplyPushWithoutARunGivesNoFollowHint(t *testing.T) {
+	ctx := context.Background()
+	f := newReceiveFixture(t)
+	head := f.commit(t, "one", "refs/heads/develop")
+	runGit(t, f.bare, "update-ref", "-d", "refs/heads/develop")
+	if err := f.hook.ApplyPush(ctx, []Update{
+		{Old: zeroHash, New: head, Ref: "refs/heads/develop", Kind: git.KindBranch, Name: "develop"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if out := f.out.String(); !strings.Contains(out, "no run for branch develop") || strings.Contains(out, "gitman wait") {
+		t.Fatalf("output:\n%s", out)
 	}
 }
 

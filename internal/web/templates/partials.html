@@ -28,6 +28,10 @@
 {{/* time: a relative time that stays current, with the exact time on hover. */}}
 {{define "time"}}<time datetime="{{iso .}}" title="{{datetime .}}" data-relative>{{ago .}}</time>{{end}}
 
+{{/* elapsed: how long something still running has run, written as duration
+     writes it; time.js advances it every second until the page refreshes. */}}
+{{define "elapsed"}}<span data-elapsed="{{seconds .}}">{{duration .}}</span>{{end}}
+
 {{/* empty: what a list says when it has nothing to show. Takes (dict
      "Icon" "Title" and optionally "Text"); with "Compact" true it is the
      title alone, on one line, for a small panel. */}}
@@ -156,7 +160,7 @@ git push -u origin {{.Branch}}</code></pre>
     <p class="feed-text">
       {{- if and $.ShowRepo .RepoName}}<a class="feed-repo" href="/{{.RepoName}}">{{.RepoName}}</a> · {{end}}
       {{- if eq .Kind "run"}}
-        <a href="/{{.RepoName}}/runs/{{.RunNumber}}">Run #{{.RunNumber}}</a> {{.Status}}{{if .Actor}} <span class="muted">· {{template "person" .Actor}}</span>{{end}}
+        <a href="/{{.RepoName}}/runs/{{.RunNumber}}">Run #{{.RunNumber}}</a> {{.Status}}{{if .Actor}} <span class="muted">· {{template "person" .Actor}}{{with .Token}}, token {{.}}{{end}}</span>{{end}}
       {{- else if eq .Kind "deployment"}}
         {{template "person" .Actor}} deployed {{if ownVersion .Version .Commit}}<span class="version">{{.Version}}</span>{{else}}{{template "commit" (commitModel .RepoName .Commit)}}{{end}} to <strong>{{.Target}}</strong>
       {{- else if eq .Kind "event"}}
@@ -227,7 +231,7 @@ git push -u origin {{.Branch}}</code></pre>
       <span class="feed-reason">{{if .RefName}}{{template "ref" (refModel .RefKind .RefName "")}} {{else if .Ref}}<span class="mono">{{.Ref}}</span> {{end}}{{.Reason}}</span>
       {{- end}}
       {{- else if eq .Kind "run"}}
-      <a href="/{{$repo.Name}}/runs/{{.RunNumber}}">Run #{{.RunNumber}}</a> {{.RunStatus}} {{template "ref" (refModel .RefKind .RefName "")}}{{if .Actor}} <span class="muted">· {{template "person" .Actor}}</span>{{end}}
+      <a href="/{{$repo.Name}}/runs/{{.RunNumber}}">Run #{{.RunNumber}}</a> {{.RunStatus}} {{template "ref" (refModel .RefKind .RefName "")}}{{if .Actor}} <span class="muted">· {{template "person" .Actor}}{{with .Token}}, token {{.}}{{end}}</span>{{end}}
       {{- else if eq .Kind "deployment"}}
       {{template "person" .Actor}} deployed {{if ownVersion .Version .Commit}}<span class="version">{{.Version}}</span>{{else}}{{template "commit" (commitModel $repo.Name .Commit)}}{{end}} to <strong>{{.Target}}</strong>
       {{- else if gt .Count 1}}

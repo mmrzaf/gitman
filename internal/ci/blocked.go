@@ -2,6 +2,7 @@ package ci
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -140,12 +141,18 @@ func absentImages(need, have []string) []string {
 }
 
 // QueuedBlock explains why queued run runID is not starting, or returns nil
-// when it is only waiting its turn.
+// when it is only waiting its turn. A run that has left the queue since
+// the caller read it is not held either: a worker may claim it at any
+// moment, so that is nil too, not an error.
 func (s *Service) QueuedBlock(ctx context.Context, runID string) (*Blocker, error) {
 	var required []string
 	var maintenance bool
-	if err := s.db.Q.QueryRow(ctx, `SELECT required_images, (SELECT maintenance FROM instance) FROM runs WHERE id = $1 AND status = 'queued'`, runID).Scan(&required, &maintenance); err != nil {
-		return nil, postgres.NormalizeNotFound(err)
+	err := s.db.Q.QueryRow(ctx, `SELECT required_images, (SELECT maintenance FROM instance) FROM runs WHERE id = $1 AND status = 'queued'`, runID).Scan(&required, &maintenance)
+	if errors.Is(postgres.NormalizeNotFound(err), postgres.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
 	}
 	workers, err := selectWorkers(ctx, s.db.Q)
 	if err != nil {

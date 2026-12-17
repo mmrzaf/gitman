@@ -1,6 +1,9 @@
 package auth
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // Amount of randomness behind each kind of secret token: 32 bytes (256
 // bits) is far beyond what resisting guessing needs, and an access token
@@ -13,8 +16,11 @@ const (
 	passwordBytes = 18
 )
 
-// Scope limits what an access token can do. There is no third scope,
-// because there is no third thing an access token is for.
+// Scope limits what an access token can do, in Git and on runs alike. A
+// read token clones, fetches and follows runs: their status, lists, logs
+// and live events. A write token also pushes, and starts, re-runs and
+// cancels runs of refs its owner may push. Two scopes cover both, because
+// starting a run already takes the right to push its ref.
 type Scope string
 
 const (
@@ -29,16 +35,26 @@ func (s Scope) Satisfies(required Scope) bool {
 	return s == ScopeWrite || s == required
 }
 
-// AccessToken is a credential for Git over HTTP. Its plain value is
-// shown once, when it is created; only its hash is stored.
+// AccessToken is a credential for Git over HTTP and for the run pages a
+// token may reach. Its plain value is shown once, when it is created; only
+// its hash is stored.
 type AccessToken struct {
 	AllRepositories bool
-	Repositories    []string
-	ID              string
-	PersonID        string
-	Name            string
-	Scope           Scope
-	CreatedAt       time.Time
-	ExpiresAt       *time.Time
-	LastUsedAt      *time.Time
+	// Repositories and RepositoryIDs are the selected repositories' names
+	// and IDs, both ordered by name; empty when AllRepositories is set.
+	Repositories  []string
+	RepositoryIDs []string
+	ID            string
+	PersonID      string
+	Name          string
+	Scope         Scope
+	CreatedAt     time.Time
+	ExpiresAt     *time.Time
+	LastUsedAt    *time.Time
+}
+
+// Reaches reports whether the token may be used on the repository with
+// this ID.
+func (t *AccessToken) Reaches(repoID string) bool {
+	return t.AllRepositories || slices.Contains(t.RepositoryIDs, repoID)
 }

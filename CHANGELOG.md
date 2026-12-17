@@ -5,6 +5,42 @@ Each release's section is also its GitHub release notes.
 
 ## Unreleased
 
+## [1.3.0] - 2026-12-17
+
+Gitman 1.3.0 answers the questions a deploy raises from a terminal, without a
+browser or access to the server: what is live, did my push ship, why did it
+fail, run it now, and put the previous version back. `gitman wait` and its
+siblings use the access token Git already stores, and the run pages answer JSON
+to that token. Runs started with a token show its name.
+
+### Added
+
+- Runs from a terminal: `gitman status`, `runs`, `wait`, `log` and `run`, run
+  inside a checkout, show what is live, follow a push to its outcome, print a
+  run's output, and start, re-run and cancel runs. They find the Gitman remote
+  and the credential Git already stores for it, and need no setup. `wait` and
+  `run` exit 0, 1, 2 or 3 for passed, failed, cancelled or no answer, and print
+  the tail of a failed step. See [From a terminal](docs/user-guide.md#from-a-terminal).
+- Access tokens reach the repository overview, the run pages and the live
+  stream, as HTTP Basic credentials: a read token to follow runs, a write token
+  to start, re-run and cancel them on refs its owner may push. Asked for
+  `application/json`, those pages answer JSON. Every other page ignores a token.
+  See [access tokens on the web](docs/operator/security.md#access-tokens-on-the-web).
+- The Runs page takes `?commit=` to list one commit's runs.
+- A run started with an access token records the token's name, and the run's
+  page and the feeds show it beside the person's.
+- `git push` says how to follow the runs it started from the terminal.
+- Every response carries a `Gitman-Version` header.
+
+### Fixed
+
+- A running run's time and its running step's count up by themselves on the
+  run's page, together, instead of standing still until the next step starts.
+- `gitman doctor` and backups no longer report a schema drift on a database
+  whose collation orders names with underscores differently from `C`.
+- A run's page no longer fails when a worker claims the run while the page
+  loads.
+
 ## [1.2.0] - 2026-12-13
 
 Gitman 1.2.0 gives each run its own Docker socket, so containers a build starts

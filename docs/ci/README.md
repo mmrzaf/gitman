@@ -9,6 +9,8 @@ step runs in its own Docker container on the worker's host.
 - [Configuration reference](configuration.md) — the full `.gitman.yml`
   schema.
 - [Secrets](secrets.md) — how repository secrets reach a run.
+- [Patterns](patterns.md) — deploying, testing against a database, publishing
+  images.
 
 ## What a pipeline can and can't do
 

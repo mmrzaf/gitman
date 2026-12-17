@@ -68,6 +68,11 @@ minutes even if the container itself is gone.
 - A run that cannot start says why on its page, Home, **Workers** and
   `gitman doctor`: no worker, workers away, a worker not ready, maintenance, or
   missing images. Only the missing-images case ends by itself, after 24 hours.
+- Step containers run without the `MKNOD` capability, and the workspaces
+  directory is private to the worker's user, so a step cannot leave a device
+  node for the worker to open.
+- Several Gitman instances can share one Docker host. Each labels its step
+  containers with its own instance ID and cleans up only its own.
 - **Gitman manages only what it can account for**: the images pipelines declare
   under `images:` (keeping the newest few) and its own build cache. Required
   images, deployed versions and anything a container uses are never removed;

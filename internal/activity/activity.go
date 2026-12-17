@@ -127,10 +127,12 @@ type Entry struct {
 	// it is on the push's own line, not on lines of its own.
 	Runs []PushRun
 
-	// run: one not started by a push, such as a manual one
+	// run: one not started by a push, such as a manual one; Token names
+	// the access token it was started with, if any
 	RunNumber int64
 	Status    string
 	Trigger   string
+	Token     string
 
 	// deployment: one whose run no push started
 	Target  string
