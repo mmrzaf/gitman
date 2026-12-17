@@ -12,6 +12,7 @@
 - [Pipelines overview](ci/README.md)
 - [Pipeline configuration reference](ci/configuration.md) — the `.gitman.yml` schema.
 - [Secrets](ci/secrets.md)
+- [Pipeline patterns](ci/patterns.md) — deploy, test, publish.
 
 ### Reference
 

@@ -169,7 +169,7 @@ A step's container has full outbound network access, the same as any
 other container on the host's Docker network: nothing in Gitman isolates
 a pipeline's network access per ref or per repository. This is what lets
 a step push an image to a registry, deploy over SSH, or upload a build
-artifact — see [Pipelines](../../README.md#pipelines) for examples — and
+artifact (see [pipeline patterns](../ci/patterns.md)), and
 it is also why `--docker` and, to a lesser extent, unrestricted outbound
 access are only for refs whose pushers are trusted.
 
