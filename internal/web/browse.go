@@ -33,7 +33,7 @@ func tooLargeToShow(err error) error {
 // splitRepoRef splits a route's combined "{repo}" path value into the
 // repository name and, if present, what follows an "@": a ref, or a ref
 // with a file path glued to it. Gitman's file-browsing URLs put the ref
-// directly against the repository name — /waiotech@develop — since a
+// directly against the repository name — /storefront@develop — since a
 // slash there would be indistinguishable from a repository path.
 //
 // A ref name may itself contain "@" (Git allows it, just not "@{"), so

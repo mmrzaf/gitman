@@ -206,7 +206,7 @@ func Classify(images []InventoryImage, facts *ImageFacts) []ClassifiedImage {
 
 		// A deployment version protects the tag it names. Try both the
 		// version as recorded and the same version with the v prefix
-		// toggled: pipelines commonly tag raedar:1.0.2 for a v1.0.2 tag.
+		// toggled: pipelines commonly tag example-app:1.0.2 for a v1.0.2 tag.
 		// If no live tag names any version, the live image cannot be
 		// identified; protect the newest tag by last-tag time rather than
 		// risk removing what is still deployed.

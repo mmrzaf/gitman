@@ -119,7 +119,7 @@ func login(b *browser, username, password, next string) (*http.Response, string)
 
 func TestSignInFlow(t *testing.T) {
 	database, b := setup(t)
-	if _, err := auth.NewService(database).Create(context.Background(), "darius", "correct-horse-battery", true, ""); err != nil {
+	if _, err := auth.NewService(database).Create(context.Background(), "carol", "correct-horse-battery", true, ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -137,13 +137,13 @@ func TestSignInFlow(t *testing.T) {
 		t.Errorf("HTML Cache-Control = %q", resp.Header.Get("Cache-Control"))
 	}
 
-	resp, body = login(b, "darius", "wrong-password", "/")
-	expect(t, resp, body, http.StatusUnauthorized, "Wrong username or password.", `value="darius"`)
+	resp, body = login(b, "carol", "wrong-password", "/")
+	expect(t, resp, body, http.StatusUnauthorized, "Wrong username or password.", `value="carol"`)
 	if strings.Contains(body, "wrong-password") {
 		t.Fatal("the password was echoed back into the page")
 	}
 
-	resp, body = login(b, "darius", "correct-horse-battery", "//evil.example/")
+	resp, body = login(b, "carol", "correct-horse-battery", "//evil.example/")
 	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/" {
 		t.Fatalf("login redirect: %d %q\n%s", resp.StatusCode, resp.Header.Get("Location"), body)
 	}
@@ -153,7 +153,7 @@ func TestSignInFlow(t *testing.T) {
 	}
 
 	resp, body = b.do(http.MethodGet, "/", nil, nil)
-	expect(t, resp, body, http.StatusOK, "darius", "No repositories yet")
+	expect(t, resp, body, http.StatusOK, "carol", "No repositories yet")
 
 	resp, _ = b.do(http.MethodGet, "/login?next=/somewhere", nil, nil)
 	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/somewhere" {
@@ -222,9 +222,9 @@ func TestDisabledPersonCannotSignIn(t *testing.T) {
 func TestLoginIsRateLimited(t *testing.T) {
 	_, b := setup(t)
 	for i := 0; i < loginUsernameLimit; i++ {
-		login(b, "darius", "nope", "/")
+		login(b, "carol", "nope", "/")
 	}
-	resp, body := login(b, "darius", "nope", "/")
+	resp, body := login(b, "carol", "nope", "/")
 	expect(t, resp, body, http.StatusTooManyRequests, "Too many failed attempts. Try again in 15 minutes.")
 }
 
@@ -235,7 +235,7 @@ func TestLoginIsRateLimited(t *testing.T) {
 // deadline and every other mutation queued behind them.
 func TestStalledLoginsCannotBlockMutations(t *testing.T) {
 	database, b := setup(t)
-	signIn(t, database, b, "darius", true)
+	signIn(t, database, b, "carol", true)
 
 	type stalled struct {
 		writer *io.PipeWriter
@@ -254,7 +254,7 @@ func TestStalledLoginsCannotBlockMutations(t *testing.T) {
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			if _, err := writer.Write([]byte("username=darius&password=")); err == nil {
+			if _, err := writer.Write([]byte("username=carol&password=")); err == nil {
 				close(wrote)
 			}
 			// Keep the pipe open: the server is still waiting for the
@@ -288,7 +288,7 @@ func TestStalledLoginsCannotBlockMutations(t *testing.T) {
 
 func TestMaintenancePausesRepositoryMutationsButNotSignIn(t *testing.T) {
 	database, b := setup(t)
-	signIn(t, database, b, "darius", true)
+	signIn(t, database, b, "carol", true)
 	if err := database.SetMaintenance(context.Background(), true); err != nil {
 		t.Fatal(err)
 	}
@@ -298,7 +298,7 @@ func TestMaintenancePausesRepositoryMutationsButNotSignIn(t *testing.T) {
 	expect(t, resp, body, http.StatusServiceUnavailable, "Too busy")
 
 	other := newBrowser(t, b.server)
-	resp, body = login(other, "darius", "correct-horse-battery", "/")
+	resp, body = login(other, "carol", "correct-horse-battery", "/")
 	expect(t, resp, body, http.StatusSeeOther)
 }
 
@@ -353,12 +353,12 @@ func TestAssetsAreServedForever(t *testing.T) {
 func TestHomeBoard(t *testing.T) {
 	ctx := context.Background()
 	database, b := setup(t)
-	p, err := auth.NewService(database).Create(ctx, "darius", "correct-horse-battery", true, "")
+	p, err := auth.NewService(database).Create(ctx, "carol", "correct-horse-battery", true, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, q := range []string{
-		`INSERT INTO repos (id, name, description) VALUES ('r1', 'waiotech', ''), ('r2', 'cerv', '')`,
+		`INSERT INTO repos (id, name, description) VALUES ('r1', 'storefront', ''), ('r2', 'buildbase', '')`,
 		`INSERT INTO refs (repo_id, kind, name, commit_hash) VALUES ('r1', 'branch', 'main', 'aaaaaaaaaaaa')`,
 		`INSERT INTO runs (id, repo_id, number, commit_hash, trigger, status, finished_at, ref_kind, ref_name) VALUES ('run1', 'r1', 7, 'aaaaaaaaaaaa', 'push', 'passed', now(), 'branch', 'main')`,
 		`INSERT INTO deployments (id, repo_id, target, version, commit_hash, run_id, person_id, created_at)
@@ -369,11 +369,11 @@ func TestHomeBoard(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	login(b, "darius", "correct-horse-battery", "/")
+	login(b, "carol", "correct-horse-battery", "/")
 	resp, body := b.do(http.MethodGet, "/", nil, nil)
 	// One column per target anything has shipped to; a repository that
 	// has shipped nothing there says so.
-	expect(t, resp, body, http.StatusOK, "waiotech", "3f2a91cb1de0", "<span>#7</span>", "2 h ago", "cerv", `>staging</div></td>`)
+	expect(t, resp, body, http.StatusOK, "storefront", "3f2a91cb1de0", "<span>#7</span>", "2 h ago", "buildbase", `>staging</div></td>`)
 	if !strings.Contains(body, `class="brand" href="/" aria-label="Gitman home"`) ||
 		!strings.Contains(body, `class="menu-item" href="/people"`) || strings.Contains(body, `class="topbar-link"`) {
 		t.Error("the logo must link home and People must be in the admin account menu")

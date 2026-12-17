@@ -11,13 +11,13 @@ steps() { docker ps -q --filter "label=gitman.instance=$INSTANCE"; }
 step "admin, repository, write token"
 bootstrap_admin
 # A built binary hashes passwords at full cost; only test binaries use less.
-hash=$(psql -d "$DATABASE" -tAc "SELECT password_hash FROM people WHERE username = 'darius'")
+hash=$(psql -d "$DATABASE" -tAc "SELECT password_hash FROM people WHERE username = 'carol'")
 [[ "$hash" == '$2a$12$'* ]] || fail "password hashed below cost 12: ${hash:0:7}"
 # The schema the built binary migrated is the one it was built to expect.
 doctor=$("$BIN" doctor 2>&1 || true)
 grep -q '^ok    schema: .*fingerprint .* matches' <<<"$doctor" || { echo "$doctor"; fail "doctor does not accept the schema the binary migrated"; }
 "$BIN" admin repo create --description "End-to-end" demo
-TOKEN=$("$BIN" admin token create --write --repos demo darius laptop | awk '/^Token:/ {print $2}')
+TOKEN=$("$BIN" admin token create --write --repos demo carol laptop | awk '/^Token:/ {print $2}')
 [ -n "$TOKEN" ] || fail "no token"
 "$BIN" admin rule set --run --deploy demo branch main
 "$BIN" admin rule set --run demo branch 'slow/*'
@@ -28,12 +28,12 @@ TOKEN=$("$BIN" admin token create --write --repos demo darius laptop | awk '/^To
 step "sign in to the web interface"
 JAR="$RUN/cookies"
 code=$(curl -s -o /dev/null -w '%{http_code}' -c "$JAR" -H 'Sec-Fetch-Site: same-origin' \
-  --data-urlencode username=darius --data-urlencode "password=$PASSWORD" "$BASE/login")
+  --data-urlencode username=carol --data-urlencode "password=$PASSWORD" "$BASE/login")
 [ "$code" = 303 ] || fail "sign in answered $code"
 
 step "push a repository with a pipeline"
 git -C "$W" init -q -b main
-git -C "$W" config user.name Darius && git -C "$W" config user.email d@example.com
+git -C "$W" config user.name Carol && git -C "$W" config user.email carol@example.com
 cat > "$W/.gitman.yml" <<'EOF'
 image: alpine:3.20
 targets:
@@ -58,7 +58,7 @@ steps:
 EOF
 printf '<html><script>alert(document.cookie)</script></html>\n' > "$W/index.html"
 git -C "$W" add -A && git -C "$W" commit -qm "Pipeline and a page"
-REMOTE="http://darius:$TOKEN@127.0.0.1:$PORT/demo.git"
+REMOTE="http://carol:$TOKEN@127.0.0.1:$PORT/demo.git"
 git -C "$W" push "$REMOTE" main 2>&1 | tee "$RUN/push-main.txt"
 grep -q "run #1 queued for branch main, target context staging" "$RUN/push-main.txt" || fail "push did not report run #1"
 
@@ -101,7 +101,7 @@ for i in $(seq 1 30); do
   sleep 1
 done
 page=$(curl -s -b "$JAR" "$BASE/demo/runs/2")
-grep -q 'Cancelled by darius.' <<<"$page" || fail "run #2 not cancelled"
+grep -q 'Cancelled by carol.' <<<"$page" || fail "run #2 not cancelled"
 curl -s -b "$JAR" "$BASE/demo/runs/2/log?step=1" | tail -3
 # A cancelled run's container is force-removed in the background, not
 # synchronously with the page reporting "cancelled", so give it a moment.

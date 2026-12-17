@@ -45,8 +45,8 @@ func sampleRun(status ci.Status) *ci.RunDetail {
 	finished := time.Now().Add(-10 * time.Second)
 	code, fail := 0, 2
 	run := &ci.RunDetail{
-		Summary: ci.Summary{ID: "run-1", RepoName: "waiotech", Number: 42, RefKind: git.KindBranch, RefName: "develop",
-			Commit: strings.Repeat("a", 40), Trigger: ci.TriggerPush, Status: status, Target: "staging", Actor: "darius",
+		Summary: ci.Summary{ID: "run-1", RepoName: "storefront", Number: 42, RefKind: git.KindBranch, RefName: "develop",
+			Commit: strings.Repeat("a", 40), Trigger: ci.TriggerPush, Status: status, Target: "staging", Actor: "carol",
 			QueuedAt: started, StartedAt: &started},
 		Version: "3f2a91c",
 		Steps: []ci.StepDetail{
@@ -54,7 +54,7 @@ func sampleRun(status ci.Status) *ci.RunDetail {
 			{ID: "s1", Index: 1, Name: "deploy", Status: ci.StepFailed, ExitCode: &fail, StartedAt: &started, FinishedAt: &finished},
 			{ID: "s2", Index: 2, Name: "notify", Status: ci.StepSkipped},
 		},
-		Results: []ci.SummaryEntry{{Key: "image", Value: "waiotech:3f2a91c"}},
+		Results: []ci.SummaryEntry{{Key: "image", Value: "storefront:3f2a91c"}},
 	}
 	if status == ci.StatusFailed {
 		run.Reason = `Step "deploy" exited with code 2.`
@@ -68,16 +68,16 @@ func TestRunPageRenders(t *testing.T) {
 	for _, status := range []ci.Status{ci.StatusFailed, ci.StatusRunning} {
 		t.Run(string(status), func(t *testing.T) {
 			run := sampleRun(status)
-			req := httptest.NewRequest(http.MethodGet, "/waiotech/runs/42", nil)
-			page := runPage{CanRun: true, repoFrame: repoFrame{Repo: &reposvc.Repo{Name: "waiotech"}}, Run: run, Selected: selectedStep(req, run),
+			req := httptest.NewRequest(http.MethodGet, "/storefront/runs/42", nil)
+			page := runPage{CanRun: true, repoFrame: repoFrame{Repo: &reposvc.Repo{Name: "storefront"}}, Run: run, Selected: selectedStep(req, run),
 				Log: splitLog("building\n<script>alert(1)</script>\n", 1), LogAfter: 3, Now: time.Now(), Duration: 80 * time.Second}
 			rec := httptest.NewRecorder()
-			a.render(rec, signedIn(req), http.StatusOK, "run", "#42 · waiotech", page)
+			a.render(rec, signedIn(req), http.StatusOK, "run", "#42 · storefront", page)
 			body := rec.Body.String()
 			if rec.Code != http.StatusOK {
 				t.Fatalf("status %d:\n%s", rec.Code, body)
 			}
-			for _, want := range []string{"Run #42", "develop", "staging", "deploy", "exit code 2", "waiotech:3f2a91c",
+			for _, want := range []string{"Run #42", "develop", "staging", "deploy", "exit code 2", "storefront:3f2a91c",
 				`data-log-step="s1"`, `data-log-after="3"`, "&lt;script&gt;", "1m 20s", `id="L2"`, `href="?step=0"`,
 				`aria-current="step"`, `data-error-pattern="`} {
 				if !strings.Contains(body, want) {
@@ -190,7 +190,7 @@ func eventStreamFixture(t *testing.T) (a *App, handler http.HandlerFunc) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	person, err := people.Create(context.Background(), "darius", "correct-horse-battery", false, "")
+	person, err := people.Create(context.Background(), "carol", "correct-horse-battery", false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,22 +291,22 @@ func TestEventStreamFollowsActivity(t *testing.T) {
 func TestLivePagesRender(t *testing.T) {
 	a := renderingApp(t)
 	now := time.Now()
-	run := ci.Summary{ID: "run-1", RepoName: "waiotech", Number: 42, RefKind: git.KindBranch, RefName: "develop",
-		Status: ci.StatusRunning, Actor: "darius", QueuedAt: now}
-	feed := []activity.Entry{{Kind: activity.KindRun, RepoName: "waiotech", At: now, RunNumber: 41, Status: "passed"}}
-	repo := &reposvc.Repo{ID: "r1", Name: "waiotech", DefaultBranch: "main"}
+	run := ci.Summary{ID: "run-1", RepoName: "storefront", Number: 42, RefKind: git.KindBranch, RefName: "develop",
+		Status: ci.StatusRunning, Actor: "carol", QueuedAt: now}
+	feed := []activity.Entry{{Kind: activity.KindRun, RepoName: "storefront", At: now, RunNumber: 41, Status: "passed"}}
+	repo := &reposvc.Repo{ID: "r1", Name: "storefront", DefaultBranch: "main"}
 
 	pages := []struct {
 		name string
 		data any
 		want []string
 	}{
-		{"home", homePage{Repos: []homeRepo{{Name: "waiotech", Running: []ci.Summary{run}}}, Timeline: feed, CreateForm: newForm(nil)},
-			[]string{`data-live-events="/events"`, `href="/waiotech/runs/42"`, `data-live-region="repos"`}},
-		{"repository", repositoryPage{repoFrame: repoFrame{Repo: repo, Section: "overview"}, CloneURL: "waiotech.git", DefaultExists: true,
+		{"home", homePage{Repos: []homeRepo{{Name: "storefront", Running: []ci.Summary{run}}}, Timeline: feed, CreateForm: newForm(nil)},
+			[]string{`data-live-events="/events"`, `href="/storefront/runs/42"`, `data-live-region="repos"`}},
+		{"repository", repositoryPage{repoFrame: repoFrame{Repo: repo, Section: "overview"}, CloneURL: "storefront.git", DefaultExists: true,
 			Branches: []refRow{{IndexedRef: reposvc.IndexedRef{Kind: git.KindBranch, Name: "develop", Commit: strings.Repeat("b", 40), UpdatedAt: now}, LatestRun: &run}}},
-			[]string{`data-live-events="/events?repo=r1"`, `href="/waiotech/runs/42"`, `data-live-region="branches"`, `data-live-region="tags"`,
-				`href="/waiotech/commits?base=main&amp;ref=develop"`, `aria-current="page">`}},
+			[]string{`data-live-events="/events?repo=r1"`, `href="/storefront/runs/42"`, `data-live-region="branches"`, `data-live-region="tags"`,
+				`href="/storefront/commits?base=main&amp;ref=develop"`, `aria-current="page">`}},
 		{"commit", commitPage{repoFrame: repoFrame{Repo: repo}, Commit: &git.Commit{Hash: strings.Repeat("c", 40), Subject: "Fix it"}, Diff: &git.Diff{}},
 			[]string{"Fix it", "Browse files"}},
 	}
@@ -329,7 +329,7 @@ func TestLivePagesRender(t *testing.T) {
 // signedIn attaches a member to r, as the page wrapper does for every
 // page but the login page.
 func signedIn(r *http.Request) *http.Request {
-	return r.WithContext(context.WithValue(r.Context(), personKey{}, &auth.Person{ID: "p1", Username: "darius"}))
+	return r.WithContext(context.WithValue(r.Context(), personKey{}, &auth.Person{ID: "p1", Username: "carol"}))
 }
 
 func TestRoutesRegisterAndResolve(t *testing.T) {
@@ -337,12 +337,12 @@ func TestRoutesRegisterAndResolve(t *testing.T) {
 	mux := http.NewServeMux()
 	a.register(mux) // Go's router panics here on conflicting patterns.
 	for path, want := range map[string]string{
-		"GET /events":                   "GET /events",
-		"GET /waiotech/runs/42":         "GET /{repo}/runs/{n}",
-		"GET /waiotech/runs/42/log":     "GET /{repo}/runs/{n}/log",
-		"POST /waiotech/runs/42/cancel": "POST /{repo}/runs/{n}/cancel",
-		"POST /waiotech/runs/42/again":  "POST /{repo}/runs/{n}/again",
-		"GET /waiotech":                 "GET /{repo}",
+		"GET /events":                     "GET /events",
+		"GET /storefront/runs/42":         "GET /{repo}/runs/{n}",
+		"GET /storefront/runs/42/log":     "GET /{repo}/runs/{n}/log",
+		"POST /storefront/runs/42/cancel": "POST /{repo}/runs/{n}/cancel",
+		"POST /storefront/runs/42/again":  "POST /{repo}/runs/{n}/again",
+		"GET /storefront":                 "GET /{repo}",
 	} {
 		method, target, _ := strings.Cut(path, " ")
 		_, pattern := mux.Handler(httptest.NewRequest(method, target, nil))
@@ -354,19 +354,19 @@ func TestRoutesRegisterAndResolve(t *testing.T) {
 
 func TestFilesAtRefIsDecidedBeforeRouting(t *testing.T) {
 	for target, want := range map[string]bool{
-		"/waiotech@main":                 true,
-		"/waiotech@main/runs/42":         true,
-		"/waiotech@release/1.2/settings": true,
-		"/waiotech@3f2a91c/info/refs":    true,
-		"/waiotech/runs/42":              false,
-		"/waiotech":                      false,
-		"/events":                        false,
+		"/storefront@main":                 true,
+		"/storefront@main/runs/42":         true,
+		"/storefront@release/1.2/settings": true,
+		"/storefront@3f2a91c/info/refs":    true,
+		"/storefront/runs/42":              false,
+		"/storefront":                      false,
+		"/events":                          false,
 	} {
 		if got := filesAtRef(httptest.NewRequest(http.MethodGet, target, nil)); got != want {
 			t.Errorf("filesAtRef(GET %s) = %v, want %v", target, got, want)
 		}
 	}
-	if filesAtRef(httptest.NewRequest(http.MethodPost, "/waiotech@main/runs/42/cancel", nil)) {
+	if filesAtRef(httptest.NewRequest(http.MethodPost, "/storefront@main/runs/42/cancel", nil)) {
 		t.Error("a POST is never a file view")
 	}
 }
@@ -433,7 +433,7 @@ func TestEventStreamStopsAfterSessionRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
-	person, err := a.people.GetByUsername(ctx, "darius")
+	person, err := a.people.GetByUsername(ctx, "carol")
 	if err != nil {
 		t.Fatal(err)
 	}

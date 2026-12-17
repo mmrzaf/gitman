@@ -1,6 +1,6 @@
-# waiotech on Gitman. develop ships to staging and a v* tag to
+# storefront on Gitman. develop ships to staging and a v* tag to
 # production: each builds the server, dashboard, admin, website and
-# deployer images as waiotech-*:<version> and deploys them with the
+# deployer images as storefront-*:<version> and deploys them with the
 # deployer. Other refs run nothing.
 #
 # Ref rules: develop and v* tags need run, docker and ship.
@@ -9,14 +9,14 @@ docker: true
 requires:
   - python:3.13-slim-bookworm
   - node:22-bookworm-slim
-  - cerv:1.0
+  - buildbase:1.0
 
 images:
-  waiotech-server: {keep: 3}
-  waiotech-dashboard: {keep: 3}
-  waiotech-admin: {keep: 3}
-  waiotech-website: {keep: 3}
-  waiotech-deployer: {keep: 3}
+  storefront-server: {keep: 3}
+  storefront-dashboard: {keep: 3}
+  storefront-admin: {keep: 3}
+  storefront-website: {keep: 3}
+  storefront-deployer: {keep: 3}
 
 env:
   DOCKER_BUILDKIT: "1"
@@ -24,13 +24,13 @@ env:
 
   PYTHON_IMAGE: python:3.13-slim-bookworm
   NODE_IMAGE: node:22-bookworm-slim
-  CERV_IMAGE: cerv:1.0
+  CERV_IMAGE: buildbase:1.0
   DOCKER_CLI_IMAGE: docker:29-cli
 
-  DEBIAN_MIRROR: http://linux-mirror.liara.ir/repository/debian
-  DEBIAN_SECURITY_MIRROR: http://linux-mirror.liara.ir/repository/debian-security
-  PIP_INDEX_URL: https://package-mirror.liara.ir/repository/pypi/simple/
-  NPM_REGISTRY: https://mirror.abrha.net/repository/npm/
+  DEBIAN_MIRROR: http://mirror.example.net/debian
+  DEBIAN_SECURITY_MIRROR: http://mirror.example.net/debian-security
+  PIP_INDEX_URL: https://mirror.example.net/pypi/simple/
+  NPM_REGISTRY: https://mirror.example.net/npm/
 
   VITE_API_BASE_URL: /
   VITE_API_TIMEOUT: "30000"
@@ -49,16 +49,16 @@ targets:
   staging:
     branch: develop
     env:
-      DEPLOY_DIR: /srv/apps/waiotech-stage
-      PUBLIC_SITE_URL: https://stage.waiotech.com
-      PUBLIC_DASHBOARD_URL: https://platform.stage.waiotech.com
+      DEPLOY_DIR: /srv/apps/storefront-stage
+      PUBLIC_SITE_URL: https://staging.example.com
+      PUBLIC_DASHBOARD_URL: https://app.staging.example.com
       PUBLIC_ALLOW_INDEXING: "false"
   production:
     tag: "v*"
     env:
-      DEPLOY_DIR: /srv/apps/waiotech
-      PUBLIC_SITE_URL: https://waiotech.com
-      PUBLIC_DASHBOARD_URL: https://platform.waiotech.com
+      DEPLOY_DIR: /srv/apps/storefront
+      PUBLIC_SITE_URL: https://www.example.com
+      PUBLIC_DASHBOARD_URL: https://app.example.com
       PUBLIC_ALLOW_INDEXING: "true"
 
 steps:
@@ -74,7 +74,7 @@ steps:
         --label "org.opencontainers.image.revision=$GITMAN_COMMIT" \
         --label "org.opencontainers.image.ref.name=$GITMAN_REF" \
         --label "org.opencontainers.image.version=$GITMAN_VERSION" \
-        --tag "waiotech-server:$GITMAN_VERSION" \
+        --tag "storefront-server:$GITMAN_VERSION" \
         -f server/Dockerfile \
         server
 
@@ -92,7 +92,7 @@ steps:
         --label "org.opencontainers.image.revision=$GITMAN_COMMIT" \
         --label "org.opencontainers.image.ref.name=$GITMAN_REF" \
         --label "org.opencontainers.image.version=$GITMAN_VERSION" \
-        --tag "waiotech-dashboard:$GITMAN_VERSION" \
+        --tag "storefront-dashboard:$GITMAN_VERSION" \
         -f dashboard/Dockerfile \
         dashboard
 
@@ -107,7 +107,7 @@ steps:
         --label "org.opencontainers.image.revision=$GITMAN_COMMIT" \
         --label "org.opencontainers.image.ref.name=$GITMAN_REF" \
         --label "org.opencontainers.image.version=$GITMAN_VERSION" \
-        --tag "waiotech-admin:$GITMAN_VERSION" \
+        --tag "storefront-admin:$GITMAN_VERSION" \
         -f admin/Dockerfile \
         admin
 
@@ -134,7 +134,7 @@ steps:
         --label "org.opencontainers.image.revision=$GITMAN_COMMIT" \
         --label "org.opencontainers.image.ref.name=$GITMAN_REF" \
         --label "org.opencontainers.image.version=$GITMAN_VERSION" \
-        --tag "waiotech-website:$GITMAN_VERSION" \
+        --tag "storefront-website:$GITMAN_VERSION" \
         -f website/Dockerfile \
         website
 
@@ -150,7 +150,7 @@ steps:
         --label "org.opencontainers.image.revision=$GITMAN_COMMIT" \
         --label "org.opencontainers.image.ref.name=$GITMAN_REF" \
         --label "org.opencontainers.image.version=$GITMAN_VERSION" \
-        --tag "waiotech-deployer:$GITMAN_VERSION" \
+        --tag "storefront-deployer:$GITMAN_VERSION" \
         -f deploy/Dockerfile.deployer \
         deploy
 
@@ -164,7 +164,7 @@ steps:
         --mount type=bind,src=/var/run/docker.sock,dst=/var/run/docker.sock \
         --mount type=bind,src=/srv,dst=/srv \
         --env DOCKER_HOST=unix:///var/run/docker.sock \
-        --env "WAIOTECH_APP_DIR=$DEPLOY_DIR" \
-        "waiotech-deployer:$GITMAN_VERSION" \
+        --env "STOREFRONT_APP_DIR=$DEPLOY_DIR" \
+        "storefront-deployer:$GITMAN_VERSION" \
         "$GITMAN_VERSION"
       echo "version=$GITMAN_VERSION" >> "$GITMAN_SUMMARY"

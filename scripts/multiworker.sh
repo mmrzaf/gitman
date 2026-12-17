@@ -7,10 +7,10 @@ source "$(dirname "${BASH_SOURCE[0]}")/integration-lib.sh"
 integration_init multiworker "${GITMAN_MULTIWORKER_PORT:-18084}"
 bootstrap_admin
 "$BIN" admin repo create demo
-TOKEN=$("$BIN" admin token create --write --repos demo darius multiworker | awk '/^Token:/ {print $2}')
+TOKEN=$("$BIN" admin token create --write --repos demo carol multiworker | awk '/^Token:/ {print $2}')
 "$BIN" admin rule set --run demo branch 'job/*'
 "$BIN" admin rule set --run demo branch 'blocked'
-REMOTE="http://darius:$TOKEN@127.0.0.1:$PORT/demo.git"
+REMOTE="http://carol:$TOKEN@127.0.0.1:$PORT/demo.git"
 step "two workers"
 start_worker
 mv "$RUN/worker.pid" "$RUN/worker1.pid"

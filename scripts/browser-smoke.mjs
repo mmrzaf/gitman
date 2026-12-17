@@ -12,7 +12,7 @@ for (const js of [true, false]) {
   const page = await context.newPage();
   page.on('pageerror', e => errors.push(String(e)));
   await page.goto(`${base}/login`);
-  await page.fill('#f-username','darius'); await page.fill('#f-password',password);
+  await page.fill('#f-username','carol'); await page.fill('#f-password',password);
   await Promise.all([page.waitForURL(`${base}/`),page.click('button[type=submit]')]);
   for (const [i,path] of pages.entries()) {
    const response = await page.goto(base+path);

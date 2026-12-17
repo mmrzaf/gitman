@@ -6,7 +6,7 @@ import (
 )
 
 func TestValidateRepository(t *testing.T) {
-	valid := []string{"a", "waiotech", "sms-gateway", "Cerv_2"}
+	valid := []string{"a", "storefront", "notifier", "Cerv_2"}
 	for _, name := range valid {
 		if err := ValidateRepository(name); err != nil {
 			t.Errorf("ValidateRepository(%q) = %v, want nil", name, err)
@@ -25,7 +25,7 @@ func TestValidateRepository(t *testing.T) {
 }
 
 func TestValidateUsername(t *testing.T) {
-	valid := []string{"abc", "darius", "d-a_r99", "images"}
+	valid := []string{"abc", "carol", "d-a_r99", "images"}
 	for _, name := range valid {
 		if err := ValidateUsername(name); err != nil {
 			t.Errorf("ValidateUsername(%q) = %v, want nil", name, err)

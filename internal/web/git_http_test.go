@@ -194,7 +194,7 @@ func expectRejected(t *testing.T, out string, ok bool, want string) {
 func TestPushRecordsAndIndexes(t *testing.T) {
 	t.Parallel()
 	e := setupGitHTTP(t)
-	_, cred := e.person("darius", false, auth.ScopeWrite)
+	_, cred := e.person("carol", false, auth.ScopeWrite)
 	e.initWork(cred)
 	head := e.commit("README.md", "# demo\n")
 
@@ -225,7 +225,7 @@ func TestPushRecordsAndIndexes(t *testing.T) {
 func TestCloneWithReadToken(t *testing.T) {
 	t.Parallel()
 	e := setupGitHTTP(t)
-	_, writer := e.person("darius", false, auth.ScopeWrite)
+	_, writer := e.person("carol", false, auth.ScopeWrite)
 	_, reader := e.person("bob", false, auth.ScopeRead)
 	e.initWork(writer)
 	e.commit("hello.txt", "hello\n")
@@ -277,7 +277,7 @@ func TestAuthentication(t *testing.T) {
 func TestNamingRules(t *testing.T) {
 	t.Parallel()
 	e := setupGitHTTP(t)
-	_, cred := e.person("darius", false, auth.ScopeWrite)
+	_, cred := e.person("carol", false, auth.ScopeWrite)
 	e.initWork(cred)
 	e.commit("a.txt", "a\n")
 	e.mustGit(e.work, "push", "--quiet", "origin", "main", "main:v1")
@@ -307,7 +307,7 @@ func TestRuleEnforcement(t *testing.T) {
 	t.Parallel()
 	e := setupGitHTTP(t)
 	_, adminCred := e.person("lead", true, auth.ScopeWrite)
-	_, cred := e.person("darius", false, auth.ScopeWrite)
+	_, cred := e.person("carol", false, auth.ScopeWrite)
 	e.saveRule(reposvc.Rule{Kind: git.KindBranch, Pattern: "main", PushPolicy: reposvc.PushEveryone})
 	e.saveRule(reposvc.Rule{Kind: git.KindBranch, Pattern: "release/*", PushPolicy: reposvc.PushAdmins})
 	e.saveRule(reposvc.Rule{Kind: git.KindTag, Pattern: "v*", PushPolicy: reposvc.PushEveryone})
@@ -321,7 +321,7 @@ func TestRuleEnforcement(t *testing.T) {
 	expectRejected(t, out, ok, "force-push")
 
 	out, ok = e.git(e.work, "push", "origin", "HEAD:release/1.0")
-	expectRejected(t, out, ok, `does not allow darius to push`)
+	expectRejected(t, out, ok, `does not allow carol to push`)
 
 	e.mustGit(e.work, "reset", "--quiet", "--hard", "origin/main")
 	e.mustGit(e.work, "tag", "v1.0.0")
@@ -346,7 +346,7 @@ func TestRuleEnforcement(t *testing.T) {
 func TestPushCreatesRuns(t *testing.T) {
 	t.Parallel()
 	e := setupGitHTTP(t)
-	_, cred := e.person("darius", false, auth.ScopeWrite)
+	_, cred := e.person("carol", false, auth.ScopeWrite)
 	e.saveRule(reposvc.Rule{Kind: git.KindBranch, Pattern: "main", PushPolicy: reposvc.PushEveryone, RunOnPush: true, AllowDeploy: true})
 	e.saveRule(reposvc.Rule{Kind: git.KindBranch, Pattern: "docker/*", PushPolicy: reposvc.PushEveryone, RunOnPush: true})
 
@@ -411,7 +411,7 @@ func TestRunFetchToken(t *testing.T) {
 	t.Parallel()
 	e := setupGitHTTP(t)
 	ctx := context.Background()
-	_, cred := e.person("darius", false, auth.ScopeWrite)
+	_, cred := e.person("carol", false, auth.ScopeWrite)
 	e.initWork(cred)
 	commit := e.commit("a.txt", "a\n")
 	e.mustGit(e.work, "push", "--quiet", "origin", "main")
@@ -606,7 +606,7 @@ func TestRunABranchByHand(t *testing.T) {
 	lead := newBrowser(t, e.server)
 	signIn(t, e.db, lead, "lead", true)
 	member := newBrowser(t, e.server)
-	signIn(t, e.db, member, "darius", false)
+	signIn(t, e.db, member, "carol", false)
 	_, cred := e.person("lead", true, auth.ScopeWrite)
 	e.saveRule(reposvc.Rule{Kind: git.KindBranch, Pattern: "main", PushPolicy: reposvc.PushAdmins, AllowDeploy: true})
 

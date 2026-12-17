@@ -774,7 +774,7 @@ people, repositories and rules, and push repositories again.
 
 ### Changed
 
-- CI builds use Liara's Debian and Go mirrors.
+- CI builds use regional Debian and Go mirrors.
 - GitHub Actions use Go 1.27.
 
 ## [1.0.0-beta.18] - 2026-09-10

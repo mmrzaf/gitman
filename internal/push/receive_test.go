@@ -37,7 +37,7 @@ func newReceiveFixture(t *testing.T) *receiveFixture {
 	t.Cleanup(store.Close)
 	people := auth.NewService(database)
 	repos := repo.NewService(database, store, "")
-	person, err := people.Create(ctx, "darius", "correct-horse-battery", true, "")
+	person, err := people.Create(ctx, "carol", "correct-horse-battery", true, "")
 	if err != nil {
 		t.Fatal(err)
 	}

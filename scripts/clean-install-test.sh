@@ -16,7 +16,7 @@ ledger=$(psql -d "$DATABASE" -tAc "SELECT md5(string_agg(version::text || ':' ||
 step 'create first administrator, repository and token'
 bootstrap_admin
 "$BIN" admin repo create demo
-TOKEN=$("$BIN" admin token create --write --repos demo darius clean-install | awk '/^Token:/ {print $2}')
+TOKEN=$("$BIN" admin token create --write --repos demo carol clean-install | awk '/^Token:/ {print $2}')
 [[ -n "$TOKEN" ]] || fail 'no write token created'
 
 step 'push and read back a real commit'
@@ -26,7 +26,7 @@ git -C "$W" config user.email 'install@example.invalid'
 printf 'Gitman clean-install test\n' > "$W/README.md"
 git -C "$W" add README.md
 git -C "$W" commit -qm 'Initial commit'
-REMOTE="http://darius:$TOKEN@127.0.0.1:$PORT/demo.git"
+REMOTE="http://carol:$TOKEN@127.0.0.1:$PORT/demo.git"
 git -C "$W" push -q "$REMOTE" main
 local_head=$(git -C "$W" rev-parse HEAD)
 remote_head=$(git ls-remote "$REMOTE" refs/heads/main | cut -f1)

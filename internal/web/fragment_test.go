@@ -8,9 +8,9 @@ import (
 
 func TestLiveResponsesOnlyRenderRegions(t *testing.T) {
 	database, store, b := setupWithStore(t)
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	seedFilesRepo(t, database, store, b)
-	for _, path := range []string{"/", "/waiotech", "/waiotech/runs", "/waiotech/activity"} {
+	for _, path := range []string{"/", "/storefront", "/storefront/runs", "/storefront/activity"} {
 		resp, body := b.do(http.MethodGet, path, nil, map[string]string{"X-Gitman-Refresh": "regions"})
 		expect(t, resp, body, http.StatusOK, "<main", "data-live-region=")
 		for _, forbidden := range []string{"<!DOCTYPE", "<html", "<head>", "<dialog", "<script"} {

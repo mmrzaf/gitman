@@ -53,7 +53,7 @@ func archiveFiles(t *testing.T, body, format string) map[string]string {
 func TestArchiveOfABranchTagOrCommit(t *testing.T) {
 	t.Parallel()
 	database, store, b := setupWithStore(t)
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	repo := seedFilesRepo(t, database, store, b)
 	bare, err := store.Path(repo.ID)
 	if err != nil {
@@ -74,15 +74,15 @@ func TestArchiveOfABranchTagOrCommit(t *testing.T) {
 		content string // a file that tells which commit it is
 		want    string
 	}{
-		{"a branch as tar.gz", "/waiotech/archive/main.tar.gz", "tar.gz", "waiotech-main.tar.gz", "waiotech-main/", "README.md", "README.md", "# hello, updated\n"},
-		{"a branch as zip", "/waiotech/archive/main.zip", "zip", "waiotech-main.zip", "waiotech-main/", "README.md", "README.md", "# hello, updated\n"},
-		{"a tag", "/waiotech/archive/v1.0.0.tar.gz", "tar.gz", "waiotech-v1.0.0.tar.gz", "waiotech-v1.0.0/", "README.md", "README.md", "# hello\n"},
-		{"a tag with a slash", "/waiotech/archive/release/1.2.tar.gz", "tar.gz", "waiotech-release-1.2.tar.gz", "waiotech-release-1.2/", "which.txt", "which.txt", "release/1.2\n"},
-		{"a tag with an escaped slash", "/waiotech/archive/release%2F1.2.zip", "zip", "waiotech-release-1.2.zip", "waiotech-release-1.2/", "which.txt", "which.txt", "release/1.2\n"},
-		{"a branch with a slash-free name that ends in .zip", "/waiotech/archive/v1.zip.zip", "zip", "waiotech-v1.zip.zip", "waiotech-v1.zip/", "README.md", "README.md", "# hello, updated\n"},
-		{"the same, as tar.gz", "/waiotech/archive/v1.zip.tar.gz", "tar.gz", "waiotech-v1.zip.tar.gz", "waiotech-v1.zip/", "README.md", "README.md", "# hello, updated\n"},
-		{"a commit by its full hash", "/waiotech/archive/" + head + ".zip", "zip", "waiotech-" + head[:7] + ".zip", "waiotech-" + head[:7] + "/", "README.md", "README.md", "# hello, updated\n"},
-		{"a commit by its first characters", "/waiotech/archive/" + head[:10] + ".tar.gz", "tar.gz", "waiotech-" + head[:7] + ".tar.gz", "waiotech-" + head[:7] + "/", "README.md", "README.md", "# hello, updated\n"},
+		{"a branch as tar.gz", "/storefront/archive/main.tar.gz", "tar.gz", "storefront-main.tar.gz", "storefront-main/", "README.md", "README.md", "# hello, updated\n"},
+		{"a branch as zip", "/storefront/archive/main.zip", "zip", "storefront-main.zip", "storefront-main/", "README.md", "README.md", "# hello, updated\n"},
+		{"a tag", "/storefront/archive/v1.0.0.tar.gz", "tar.gz", "storefront-v1.0.0.tar.gz", "storefront-v1.0.0/", "README.md", "README.md", "# hello\n"},
+		{"a tag with a slash", "/storefront/archive/release/1.2.tar.gz", "tar.gz", "storefront-release-1.2.tar.gz", "storefront-release-1.2/", "which.txt", "which.txt", "release/1.2\n"},
+		{"a tag with an escaped slash", "/storefront/archive/release%2F1.2.zip", "zip", "storefront-release-1.2.zip", "storefront-release-1.2/", "which.txt", "which.txt", "release/1.2\n"},
+		{"a branch with a slash-free name that ends in .zip", "/storefront/archive/v1.zip.zip", "zip", "storefront-v1.zip.zip", "storefront-v1.zip/", "README.md", "README.md", "# hello, updated\n"},
+		{"the same, as tar.gz", "/storefront/archive/v1.zip.tar.gz", "tar.gz", "storefront-v1.zip.tar.gz", "storefront-v1.zip/", "README.md", "README.md", "# hello, updated\n"},
+		{"a commit by its full hash", "/storefront/archive/" + head + ".zip", "zip", "storefront-" + head[:7] + ".zip", "storefront-" + head[:7] + "/", "README.md", "README.md", "# hello, updated\n"},
+		{"a commit by its first characters", "/storefront/archive/" + head[:10] + ".tar.gz", "tar.gz", "storefront-" + head[:7] + ".tar.gz", "storefront-" + head[:7] + "/", "README.md", "README.md", "# hello, updated\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			resp, body := b.do(http.MethodGet, tc.path, nil, nil)
@@ -121,23 +121,23 @@ func TestArchiveOfABranchTagOrCommit(t *testing.T) {
 
 	// Only what is there, only as an archive.
 	for _, path := range []string{
-		"/waiotech/archive/nope.zip", "/waiotech/archive/main", "/waiotech/archive/main.tar", "/waiotech/archive/.zip",
-		"/waiotech/archive/main/server.zip", "/waiotech/archive/--all.zip", "/waiotech/archive/", "/waiotech/archive/refs/heads/main.zip",
+		"/storefront/archive/nope.zip", "/storefront/archive/main", "/storefront/archive/main.tar", "/storefront/archive/.zip",
+		"/storefront/archive/main/server.zip", "/storefront/archive/--all.zip", "/storefront/archive/", "/storefront/archive/refs/heads/main.zip",
 	} {
 		resp, body := b.do(http.MethodGet, path, nil, nil)
 		expect(t, resp, body, http.StatusNotFound)
 	}
 
 	// A HEAD request learns the headers and costs no archive.
-	resp, body := b.do(http.MethodHead, "/waiotech/archive/main.zip", nil, nil)
-	if resp.StatusCode != http.StatusOK || body != "" || resp.Header.Get("Content-Disposition") != "attachment; filename=waiotech-main.zip" {
+	resp, body := b.do(http.MethodHead, "/storefront/archive/main.zip", nil, nil)
+	if resp.StatusCode != http.StatusOK || body != "" || resp.Header.Get("Content-Disposition") != "attachment; filename=storefront-main.zip" {
 		t.Errorf("HEAD = %d %q %q", resp.StatusCode, body, resp.Header.Get("Content-Disposition"))
 	}
 }
 
 func TestArchiveTakesAGitSlotAndAnswersBusyWhenFull(t *testing.T) {
 	app, database, store, b := setupApp(t)
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	seedFilesRepo(t, database, store, b)
 
 	normalLimit := gitConcurrencyLimit - gitReservedWorkerSlots
@@ -154,7 +154,7 @@ func TestArchiveTakesAGitSlotAndAnswersBusyWhenFull(t *testing.T) {
 			release()
 		}
 	}()
-	resp, body := b.do(http.MethodGet, "/waiotech/archive/main.zip", nil, nil)
+	resp, body := b.do(http.MethodGet, "/storefront/archive/main.zip", nil, nil)
 	expect(t, resp, body, http.StatusServiceUnavailable, "too busy")
 	if resp.Header.Get("Retry-After") == "" {
 		t.Error("a busy answer has no Retry-After")
@@ -165,7 +165,7 @@ func TestArchiveTakesAGitSlotAndAnswersBusyWhenFull(t *testing.T) {
 
 	held[len(held)-1]()
 	held = held[:len(held)-1]
-	resp, body = b.do(http.MethodGet, "/waiotech/archive/main.zip", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/archive/main.zip", nil, nil)
 	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(body, "PK") {
 		t.Fatalf("with a slot free: %d %.80q", resp.StatusCode, body)
 	}
@@ -178,18 +178,18 @@ func TestArchiveTakesAGitSlotAndAnswersBusyWhenFull(t *testing.T) {
 func TestFilesOffersDownloadsNextToTheRefPicker(t *testing.T) {
 	t.Parallel()
 	database, store, b := setupWithStore(t)
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	seedFilesRepo(t, database, store, b)
 
-	resp, body := b.do(http.MethodGet, "/waiotech@main/server", nil, nil)
+	resp, body := b.do(http.MethodGet, "/storefront@main/server", nil, nil)
 	// One button, for the .tar.gz; the .zip is still there at its address.
-	expect(t, resp, body, http.StatusOK, `aria-label="Download main"`, `href="/waiotech/archive/main.tar.gz"`)
+	expect(t, resp, body, http.StatusOK, `aria-label="Download main"`, `href="/storefront/archive/main.tar.gz"`)
 	if strings.Contains(body, "/archive/main.zip") || strings.Contains(body, `aria-label="Download main"><`) && strings.Contains(body, "<summary class=\"btn btn-sm\" aria-label=\"Download") {
 		t.Error("Files offers a menu of formats, not one download")
 	}
-	resp, body = b.do(http.MethodGet, "/waiotech@release/1.2/which.txt", nil, nil)
-	expect(t, resp, body, http.StatusOK, `aria-label="Download release/1.2"`, `href="/waiotech/archive/release/1.2.tar.gz"`)
-	head := mustResolve(t, mustOpenByName(t, database, store, "waiotech"), "main")
-	resp, body = b.do(http.MethodGet, "/waiotech@"+head[:9], nil, nil)
-	expect(t, resp, body, http.StatusOK, `aria-label="Download commit `+head[:7]+`"`, `href="/waiotech/archive/`+head+`.tar.gz"`)
+	resp, body = b.do(http.MethodGet, "/storefront@release/1.2/which.txt", nil, nil)
+	expect(t, resp, body, http.StatusOK, `aria-label="Download release/1.2"`, `href="/storefront/archive/release/1.2.tar.gz"`)
+	head := mustResolve(t, mustOpenByName(t, database, store, "storefront"), "main")
+	resp, body = b.do(http.MethodGet, "/storefront@"+head[:9], nil, nil)
+	expect(t, resp, body, http.StatusOK, `aria-label="Download commit `+head[:7]+`"`, `href="/storefront/archive/`+head+`.tar.gz"`)
 }

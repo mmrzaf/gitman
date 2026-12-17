@@ -98,12 +98,12 @@ func TestSessionsPageListsAndRevokesAnotherPersonsSession(t *testing.T) {
 
 func TestAccountPageMarksAndRevokesItsOwnSessions(t *testing.T) {
 	database, b := setup(t)
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	other := newBrowser(t, b.server)
-	resp, body := login(other, "darius", "correct-horse-battery", "/")
+	resp, body := login(other, "carol", "correct-horse-battery", "/")
 	expect(t, resp, body, http.StatusSeeOther)
 
-	sessions, err := auth.NewService(database).ListSessions(context.Background(), mustPerson(t, database, "darius").ID)
+	sessions, err := auth.NewService(database).ListSessions(context.Background(), mustPerson(t, database, "carol").ID)
 	if err != nil || len(sessions) != 2 {
 		t.Fatalf("sessions = %+v, %v", sessions, err)
 	}

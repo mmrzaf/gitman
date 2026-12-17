@@ -109,7 +109,7 @@ func (a *App) register(mux *http.ServeMux) {
 }
 
 // filesAtRef reports whether a request addresses files at a ref:
-// /waiotech@develop/server/app.py. Its first path segment carries "@",
+// /storefront@develop/server/app.py. Its first path segment carries "@",
 // which a repository name never contains, so the rule is unambiguous.
 func filesAtRef(r *http.Request) bool {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {

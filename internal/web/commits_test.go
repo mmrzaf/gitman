@@ -16,13 +16,13 @@ import (
 
 func TestCommitsOfARefAndAPath(t *testing.T) {
 	database, store, b := setupWithStore(t)
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	repo := seedFilesRepo(t, database, store, b)
 	head := mustResolve(t, mustOpen(t, store, repo), "main")
 
 	// The default branch's log: newest first, with the branches and tags at
 	// each commit.
-	resp, body := b.do(http.MethodGet, "/waiotech/commits", nil, nil)
+	resp, body := b.do(http.MethodGet, "/storefront/commits", nil, nil)
 	expect(t, resp, body, http.StatusOK, `id="commits-title"`, "Update README", "Initial commit",
 		`title="branch main"`, `title="tag v1.0.0"`)
 	if strings.Contains(body, "On release") {
@@ -32,48 +32,48 @@ func TestCommitsOfARefAndAPath(t *testing.T) {
 		t.Error("the log is not newest first")
 	}
 
-	resp, body = b.do(http.MethodGet, "/waiotech/commits?ref=release", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/commits?ref=release", nil, nil)
 	expect(t, resp, body, http.StatusOK, "On release", "Initial commit")
-	resp, body = b.do(http.MethodGet, "/waiotech/commits?ref="+url.QueryEscape("release/1.2"), nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/commits?ref="+url.QueryEscape("release/1.2"), nil, nil)
 	expect(t, resp, body, http.StatusOK, "On release/1.2")
-	resp, body = b.do(http.MethodGet, "/waiotech/commits?ref="+head[:10], nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/commits?ref="+head[:10], nil, nil)
 	expect(t, resp, body, http.StatusOK, "Update README", `value="`+head[:10]+`"`)
 
 	// Filtered to a path: only the commits that touched it.
-	resp, body = b.do(http.MethodGet, "/waiotech/commits?path=server", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/commits?path=server", nil, nil)
 	expect(t, resp, body, http.StatusOK, "Initial commit", `<span class="mono">server</span>`, "All paths")
 	if strings.Contains(body, "Update README") {
 		t.Error("a path's log lists a commit that did not touch it")
 	}
-	resp, body = b.do(http.MethodGet, "/waiotech/commits?path=README.md", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/commits?path=README.md", nil, nil)
 	expect(t, resp, body, http.StatusOK, "Update README", "Initial commit")
-	resp, body = b.do(http.MethodGet, "/waiotech/commits?path=nothing/here", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/commits?path=nothing/here", nil, nil)
 	expect(t, resp, body, http.StatusOK, "No commits")
 
 	// A path is a file's name, never a pathspec, and never leaves the tree.
-	resp, body = b.do(http.MethodGet, "/waiotech/commits?path="+url.QueryEscape(":(exclude)server"), nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/commits?path="+url.QueryEscape(":(exclude)server"), nil, nil)
 	expect(t, resp, body, http.StatusOK, "No commits")
-	resp, body = b.do(http.MethodGet, "/waiotech/commits?path="+url.QueryEscape("server/../README.md"), nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/commits?path="+url.QueryEscape("server/../README.md"), nil, nil)
 	expect(t, resp, body, http.StatusUnprocessableEntity)
-	resp, body = b.do(http.MethodGet, "/waiotech/commits?path=%00", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/commits?path=%00", nil, nil)
 	expect(t, resp, body, http.StatusUnprocessableEntity)
 
-	resp, body = b.do(http.MethodGet, "/waiotech/commits?ref=nope", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/commits?ref=nope", nil, nil)
 	expect(t, resp, body, http.StatusNotFound)
 	// A ref followed by a path is not a ref.
-	resp, body = b.do(http.MethodGet, "/waiotech/commits?ref=main/server", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/commits?ref=main/server", nil, nil)
 	expect(t, resp, body, http.StatusNotFound)
 
 	// Without scripting the pickers are text boxes that keep the chosen
 	// path, sent by the Show button.
-	resp, body = b.do(http.MethodGet, "/waiotech/commits?ref=release&path=which.txt", nil, nil)
-	expect(t, resp, body, http.StatusOK, `action="/waiotech/commits"`, `name="path" value="which.txt"`, `name="ref" value="release"`,
+	resp, body = b.do(http.MethodGet, "/storefront/commits?ref=release&path=which.txt", nil, nil)
+	expect(t, resp, body, http.StatusOK, `action="/storefront/commits"`, `name="path" value="which.txt"`, `name="ref" value="release"`,
 		`name="base" value=""`, `<option value="main">branch</option>`, `<option value="v1.0.0">tag</option>`, "On release")
 }
 
 func TestCommitsShowMergesRunsAndPaging(t *testing.T) {
 	database, store, b := setupWithStore(t)
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	repo := seedFilesRepo(t, database, store, b)
 
 	barePath, err := store.Path(repo.ID)
@@ -97,14 +97,14 @@ func TestCommitsShowMergesRunsAndPaging(t *testing.T) {
 	}
 
 	// The newest page is all filler, and points to the older one.
-	resp, body := b.do(http.MethodGet, "/waiotech/commits", nil, nil)
-	expect(t, resp, body, http.StatusOK, "Filler 0", `href="/waiotech/commits?ref=main&amp;skip=30" data-swap>Older`)
+	resp, body := b.do(http.MethodGet, "/storefront/commits", nil, nil)
+	expect(t, resp, body, http.StatusOK, "Filler 0", `href="/storefront/commits?ref=main&amp;skip=30" data-swap>Older`)
 	if strings.Contains(body, "Merge release") || strings.Contains(body, ">Newer<") {
 		t.Error("the first page shows the second's commits or a Newer link")
 	}
 
-	resp, body = b.do(http.MethodGet, "/waiotech/commits?skip=30", nil, nil)
-	expect(t, resp, body, http.StatusOK, "Merge release", `<span class="chip">merge</span>`, `href="/waiotech/runs/7"`, "passed", `>Newer<`)
+	resp, body = b.do(http.MethodGet, "/storefront/commits?skip=30", nil, nil)
+	expect(t, resp, body, http.StatusOK, "Merge release", `<span class="chip">merge</span>`, `href="/storefront/runs/7"`, "passed", `>Newer<`)
 	if strings.Count(body, `<span class="chip">merge</span>`) != 1 {
 		t.Errorf("only the merge commit has a merge marker:\n%s", body)
 	}
@@ -112,7 +112,7 @@ func TestCommitsShowMergesRunsAndPaging(t *testing.T) {
 
 func TestCommitsBeforeTheDefaultBranchIsPushed(t *testing.T) {
 	database, _, b := setupWithStore(t)
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	if resp, body := b.do(http.MethodPost, "/repos", url.Values{"name": {"fresh"}}, nil); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("create repo: %d\n%s", resp.StatusCode, body)
 	}
@@ -128,12 +128,12 @@ func TestCommitsBeforeTheDefaultBranchIsPushed(t *testing.T) {
 // tag or a commit on either side.
 func TestCompareListsWhatOneSideHasThatTheOtherLacks(t *testing.T) {
 	database, store, b := setupWithStore(t)
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	repo := seedFilesRepo(t, database, store, b)
 	head := mustResolve(t, mustOpen(t, store, repo), "main")
 
 	// Tag to tag: what release/1.2 added to v1.0.0.
-	resp, body := b.do(http.MethodGet, "/waiotech/commits?base=v1.0.0&ref="+url.QueryEscape("release/1.2"), nil, nil)
+	resp, body := b.do(http.MethodGet, "/storefront/commits?base=v1.0.0&ref="+url.QueryEscape("release/1.2"), nil, nil)
 	expect(t, resp, body, http.StatusOK, "On release/1.2", "which.txt",
 		"Changes", "is 1 commit ahead of and 0 behind", "Common ancestor", `value="v1.0.0"`, `value="release/1.2"`,
 		// The results are two tabs on one page: the commits and the files they change.
@@ -145,33 +145,33 @@ func TestCompareListsWhatOneSideHasThatTheOtherLacks(t *testing.T) {
 	if strings.Contains(body, `data-live-events`) {
 		t.Error("a comparison, which carries a diff, refreshes itself")
 	}
-	expect(t, resp, body, http.StatusOK, `href="/waiotech/commits?base=release%2F1.2&amp;ref=v1.0.0"`) // swap sides
+	expect(t, resp, body, http.StatusOK, `href="/storefront/commits?base=release%2F1.2&amp;ref=v1.0.0"`) // swap sides
 
 	// Diverged: release has a commit main lacks and lacks one main has.
-	resp, body = b.do(http.MethodGet, "/waiotech/commits?base=main&ref=release", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/commits?base=main&ref=release", nil, nil)
 	expect(t, resp, body, http.StatusOK, "is 1 commit ahead of and 1 behind", "On release", "See the 1 commit main has")
 	if strings.Contains(body, "Update README") {
 		t.Error("the comparison lists a commit only the base has")
 	}
 
 	// A commit is either side, abbreviated as in any address.
-	resp, body = b.do(http.MethodGet, "/waiotech/commits?base="+head[:10]+"&ref=release", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/commits?base="+head[:10]+"&ref=release", nil, nil)
 	expect(t, resp, body, http.StatusOK, "On release", `value="`+head[:10]+`"`)
 
 	// The same thing on both sides has nothing between.
-	resp, body = b.do(http.MethodGet, "/waiotech/commits?base=main&ref=main", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/commits?base=main&ref=main", nil, nil)
 	expect(t, resp, body, http.StatusOK, "are at the same commit")
 	if strings.Contains(body, "data-tabs") || strings.Contains(body, "changed file") {
 		t.Error("a comparison of a ref with itself shows empty results")
 	}
 
 	// The files tab is an address of its own, open on the files.
-	resp, body = b.do(http.MethodGet, "/waiotech/commits?base=v1.0.0&ref="+url.QueryEscape("release/1.2")+"&tab=changes", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/commits?base=v1.0.0&ref="+url.QueryEscape("release/1.2")+"&tab=changes", nil, nil)
 	expect(t, resp, body, http.StatusOK, `data-tab="changes" aria-current="page"`, `id="panel-commits" data-tab-panel="commits" hidden>`,
 		`id="panel-changes" data-tab-panel="changes">`, "which.txt")
 
 	// No base is the log again, with nothing compared.
-	resp, body = b.do(http.MethodGet, "/waiotech/commits?base=&ref=main", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/commits?base=&ref=main", nil, nil)
 	expect(t, resp, body, http.StatusOK, "Update README")
 	if strings.Contains(body, "changed file") {
 		t.Error("a log shows changes")
@@ -179,9 +179,9 @@ func TestCompareListsWhatOneSideHasThatTheOtherLacks(t *testing.T) {
 
 	// A side that is not there, or is a ref plus a path, is not found.
 	for _, bad := range []string{"nope", "main/server", "--all", "a...b"} {
-		resp, body = b.do(http.MethodGet, "/waiotech/commits?base="+url.QueryEscape(bad)+"&ref=main", nil, nil)
+		resp, body = b.do(http.MethodGet, "/storefront/commits?base="+url.QueryEscape(bad)+"&ref=main", nil, nil)
 		expect(t, resp, body, http.StatusNotFound)
-		resp, body = b.do(http.MethodGet, "/waiotech/commits?base=main&ref="+url.QueryEscape(bad), nil, nil)
+		resp, body = b.do(http.MethodGet, "/storefront/commits?base=main&ref="+url.QueryEscape(bad), nil, nil)
 		expect(t, resp, body, http.StatusNotFound)
 	}
 }
@@ -189,7 +189,7 @@ func TestCompareListsWhatOneSideHasThatTheOtherLacks(t *testing.T) {
 func TestActivityFromRealPushes(t *testing.T) {
 	t.Parallel()
 	e := setupGitHTTP(t)
-	_, cred := e.person("darius", false, auth.ScopeWrite)
+	_, cred := e.person("carol", false, auth.ScopeWrite)
 	e.saveRule(reposvc.Rule{Kind: git.KindBranch, Pattern: "main", PushPolicy: reposvc.PushEveryone, AllowForce: true, RunOnPush: true})
 	e.initWork(cred)
 
@@ -215,9 +215,9 @@ func TestActivityFromRealPushes(t *testing.T) {
 		t.Fatalf("%d updates are recorded as forced, want the one rewrite of main", n)
 	}
 
-	b := signInTo(t, e, "darius")
+	b := signInTo(t, e, "carol")
 	resp, body := b.do(http.MethodGet, "/demo/activity", nil, nil)
-	expect(t, resp, body, http.StatusOK, `data-live-region="activity"`, "darius")
+	expect(t, resp, body, http.StatusOK, `data-live-region="activity"`, "carol")
 	text := stripTags(body)
 	for _, want := range []string{" created ", " pushed ", " force-pushed ", " moved ", " deleted "} {
 		if !strings.Contains(text, want) {
@@ -238,7 +238,7 @@ func TestActivityFromRealPushes(t *testing.T) {
 func TestActivityShowsRefusedPushes(t *testing.T) {
 	t.Parallel()
 	e := setupGitHTTP(t)
-	_, cred := e.person("darius", false, auth.ScopeWrite)
+	_, cred := e.person("carol", false, auth.ScopeWrite)
 	e.saveRule(reposvc.Rule{Kind: git.KindBranch, Pattern: "main", PushPolicy: reposvc.PushEveryone})
 	e.initWork(cred)
 	e.commit("README.md", "# demo\n")
@@ -254,14 +254,14 @@ func TestActivityShowsRefusedPushes(t *testing.T) {
 	out, ok = e.git(e.work, "push", "origin", "--delete", "main")
 	expectRejected(t, out, ok, "the default branch cannot be deleted")
 
-	b := signInTo(t, e, "darius")
+	b := signInTo(t, e, "carol")
 	resp, body := b.do(http.MethodGet, "/demo/activity", nil, nil)
 	expect(t, resp, body, http.StatusOK, "push was refused", "this rewrites history (a force-push)", "the default branch cannot be deleted")
 	if strings.Count(stripTags(body), "push was refused") != 2 {
 		t.Errorf("want the two refused pushes listed:\n%s", stripTags(body))
 	}
 	// Nothing was accepted from either.
-	if strings.Contains(stripTags(body), "darius force-pushed") || strings.Contains(stripTags(body), "darius deleted") {
+	if strings.Contains(stripTags(body), "carol force-pushed") || strings.Contains(stripTags(body), "carol deleted") {
 		t.Errorf("a refused push shows as a change:\n%s", stripTags(body))
 	}
 }
@@ -269,9 +269,9 @@ func TestActivityShowsRefusedPushes(t *testing.T) {
 func TestActivityPagesAndListsRunsAndShipments(t *testing.T) {
 	database, store, b := setupWithStore(t)
 	ctx := context.Background()
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	repo := seedFilesRepo(t, database, store, b)
-	person := mustPerson(t, database, "darius")
+	person := mustPerson(t, database, "carol")
 	head := mustResolve(t, mustOpen(t, store, repo), "main")
 
 	exec := func(q string, args ...any) {
@@ -286,32 +286,32 @@ func TestActivityPagesAndListsRunsAndShipments(t *testing.T) {
 	exec(`INSERT INTO deployments (id, repo_id, target, version, commit_hash, run_id, person_id)
 	      VALUES ('d1', $1, 'staging', $2, $3, 'r1', $4)`, repo.ID, head[:12], head, person.ID)
 
-	resp, body := b.do(http.MethodGet, "/waiotech/activity", nil, nil)
-	expect(t, resp, body, http.StatusOK, `id="activity-title"`, `href="/waiotech/runs/1">Run #1</a> passed`, "deployed", "to <strong>staging</strong>")
+	resp, body := b.do(http.MethodGet, "/storefront/activity", nil, nil)
+	expect(t, resp, body, http.StatusOK, `id="activity-title"`, `href="/storefront/runs/1">Run #1</a> passed`, "deployed", "to <strong>staging</strong>")
 
 	// A page holds activityPageSize entries; the rest are a click away.
 	for i := 0; i < activityPageSize; i++ {
 		exec(`INSERT INTO events (id, repo_id, person_id, action) VALUES ($1, $2, $3, 'rule.saved')`, fmt.Sprintf("e%d", i), repo.ID, person.ID)
 	}
-	resp, body = b.do(http.MethodGet, "/waiotech/activity", nil, nil)
-	expect(t, resp, body, http.StatusOK, `href="/waiotech/activity?before=`)
+	resp, body = b.do(http.MethodGet, "/storefront/activity", nil, nil)
+	expect(t, resp, body, http.StatusOK, `href="/storefront/activity?before=`)
 	if strings.Contains(body, ">Newer<") {
 		t.Error("the first page has a Newer link")
 	}
-	start := strings.Index(body, `href="/waiotech/activity?before=`) + len(`href="`)
+	start := strings.Index(body, `href="/storefront/activity?before=`) + len(`href="`)
 	end := strings.Index(body[start:], `"`)
 	resp, body = b.do(http.MethodGet, body[start:start+end], nil, nil)
 	expect(t, resp, body, http.StatusOK, `>Newest<`)
-	resp, body = b.do(http.MethodGet, "/waiotech/activity?before=abc", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/activity?before=abc", nil, nil)
 	expect(t, resp, body, http.StatusUnprocessableEntity)
 }
 
 func TestOverviewHasNoTabsAndLinksToWhatIsNotDeployed(t *testing.T) {
 	database, store, b := setupWithStore(t)
 	ctx := context.Background()
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	repo := seedFilesRepo(t, database, store, b)
-	person := mustPerson(t, database, "darius")
+	person := mustPerson(t, database, "carol")
 	gitRepo := mustOpen(t, store, repo)
 	head, old := mustResolve(t, gitRepo, "main"), mustResolve(t, gitRepo, "v1.0.0")
 
@@ -336,7 +336,7 @@ func TestOverviewHasNoTabsAndLinksToWhatIsNotDeployed(t *testing.T) {
 	      VALUES ('d1', $1, 'production', 'v1.0.0', $2, $4, 'branch', 'main'), ('d2', $1, 'staging', $3, $5, $4, 'branch', 'main')`,
 		repo.ID, old, head[:12], person.ID, head)
 
-	resp, body := b.do(http.MethodGet, "/waiotech", nil, nil)
+	resp, body := b.do(http.MethodGet, "/storefront", nil, nil)
 	expect(t, resp, body, http.StatusOK, `id="branches-title"`, `id="tags-title"`, `data-live-region="branches"`, `data-live-region="tags"`)
 	for _, tabs := range []string{"data-tabs", "data-tab-panel", `role="tab"`} {
 		if strings.Contains(body, tabs) {
@@ -345,7 +345,7 @@ func TestOverviewHasNoTabsAndLinksToWhatIsNotDeployed(t *testing.T) {
 	}
 	// Only production lacks anything, so only its row counts commits not
 	// shipped; staging, at the default branch, is up to date.
-	expect(t, resp, body, http.StatusOK, `<th scope="col">Comparison</th>`, `href="/waiotech/commits?base=`+old+`&amp;ref=main">1 commit not deployed</a>`, "Up to date")
+	expect(t, resp, body, http.StatusOK, `<th scope="col">Comparison</th>`, `href="/storefront/commits?base=`+old+`&amp;ref=main">1 commit not deployed</a>`, "Up to date")
 	if n := strings.Count(body, "Up to date"); n != 1 {
 		t.Fatalf("%d targets are up to date, want only staging", n)
 	}
@@ -400,25 +400,25 @@ func mustOpenByName(t *testing.T, database *postgres.DB, store *git.Store, name 
 func TestColumnsFollowWhatThereIs(t *testing.T) {
 	database, store, b := setupWithStore(t)
 	ctx := context.Background()
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	repo := seedFilesRepo(t, database, store, b)
-	person := mustPerson(t, database, "darius")
+	person := mustPerson(t, database, "carol")
 	head := mustResolve(t, mustOpen(t, store, repo), "main")
 
 	// No runs, no deployments.
-	resp, body := b.do(http.MethodGet, "/waiotech", nil, nil)
+	resp, body := b.do(http.MethodGet, "/storefront", nil, nil)
 	expect(t, resp, body, http.StatusOK, `<th scope="col">Commit</th>`, `<th scope="col">Updated</th>`)
 	for _, absent := range []string{"Run at head", "Last deployed"} {
 		if strings.Contains(body, absent) {
 			t.Errorf("the Overview has a %q column with nothing in it", absent)
 		}
 	}
-	resp, body = b.do(http.MethodGet, "/waiotech/commits", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/commits", nil, nil)
 	expect(t, resp, body, http.StatusOK, `<th scope="col">Refs</th>`)
 	if strings.Contains(body, `<th scope="col">Run</th>`) {
 		t.Error("the commits have a Run column with no run in it")
 	}
-	resp, body = b.do(http.MethodGet, "/waiotech/runs", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/runs", nil, nil)
 	expect(t, resp, body, http.StatusOK, "No runs yet")
 
 	// A passed run that shipped: the columns appear.
@@ -435,11 +435,11 @@ func TestColumnsFollowWhatThereIs(t *testing.T) {
 		VALUES ('d1', $1, 'staging', 'v1', $2, 'r1', $3, 'branch', 'main')`, repo.ID, head, person.ID); err != nil {
 		t.Fatal(err)
 	}
-	resp, body = b.do(http.MethodGet, "/waiotech", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront", nil, nil)
 	expect(t, resp, body, http.StatusOK, "Run at head", "Last deployed")
-	resp, body = b.do(http.MethodGet, "/waiotech/commits", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/commits", nil, nil)
 	expect(t, resp, body, http.StatusOK, `<th scope="col">Run</th>`)
-	resp, body = b.do(http.MethodGet, "/waiotech/runs", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/runs", nil, nil)
 	expect(t, resp, body, http.StatusOK, `<th scope="col">Took</th>`, `<th scope="col">Deployment</th>`)
 }
 
@@ -447,7 +447,7 @@ func TestColumnsFollowWhatThereIs(t *testing.T) {
 // click, or a link in the list of changed files, away.
 func TestLongDiffsOpenOnlyTheFirstFiles(t *testing.T) {
 	database, store, b := setupWithStore(t)
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	repo := seedFilesRepo(t, database, store, b)
 	bare, err := store.Path(repo.ID)
 	if err != nil {
@@ -464,7 +464,7 @@ func TestLongDiffsOpenOnlyTheFirstFiles(t *testing.T) {
 	runGit(t, work, "push", "--quiet", "origin", "wide")
 	syncRepoRefs(t, database, store, repo.ID)
 
-	resp, body := b.do(http.MethodGet, "/waiotech/commits?base=main&ref=wide&tab=changes", nil, nil)
+	resp, body := b.do(http.MethodGet, "/storefront/commits?base=main&ref=wide&tab=changes", nil, nil)
 	expect(t, resp, body, http.StatusOK, `Changes <span class="count">14</span>`, `data-diff-all="open"`, `data-diff-all="closed"`)
 	if strings.Contains(body, "changed files") {
 		t.Error("the Changes tab repeats its count in a title under the tab")
@@ -486,11 +486,11 @@ func TestLongDiffsOpenOnlyTheFirstFiles(t *testing.T) {
 	runGit(t, work, "commit", "--quiet", "-m", "Few files")
 	runGit(t, work, "push", "--quiet", "origin", "narrow")
 	syncRepoRefs(t, database, store, repo.ID)
-	resp, body = b.do(http.MethodGet, "/waiotech/commits?base=main&ref=narrow&tab=changes", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/commits?base=main&ref=narrow&tab=changes", nil, nil)
 	expect(t, resp, body, http.StatusOK, `Changes <span class="count">3</span>`, `id="diff-0" open>`, `id="diff-2" open>`)
-	resp, body = b.do(http.MethodGet, "/waiotech/commit/"+mustResolve(t, mustOpen(t, store, repo), "narrow"), nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/commit/"+mustResolve(t, mustOpen(t, store, repo), "narrow"), nil, nil)
 	expect(t, resp, body, http.StatusOK, "3 changed files", `id="diff-1" open>`)
-	resp, body = b.do(http.MethodGet, "/waiotech/commits?base=main&ref=release&tab=changes", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/commits?base=main&ref=release&tab=changes", nil, nil)
 	expect(t, resp, body, http.StatusOK, `Changes <span class="count">1</span>`)
 	if strings.Contains(body, "data-diff-all") || strings.Contains(body, `class="panel-header"><h2 class="panel-title" id="diff-summary-title"`) {
 		t.Error("a single file offers Expand all")
@@ -499,7 +499,7 @@ func TestLongDiffsOpenOnlyTheFirstFiles(t *testing.T) {
 
 func TestTagsAreNewestVersionFirst(t *testing.T) {
 	database, store, b := setupWithStore(t)
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	repo := seedFilesRepo(t, database, store, b)
 	bare, err := store.Path(repo.ID)
 	if err != nil {
@@ -510,7 +510,7 @@ func TestTagsAreNewestVersionFirst(t *testing.T) {
 	}
 	syncRepoRefs(t, database, store, repo.ID)
 
-	resp, body := b.do(http.MethodGet, "/waiotech", nil, nil)
+	resp, body := b.do(http.MethodGet, "/storefront", nil, nil)
 	expect(t, resp, body, http.StatusOK)
 	at := func(s string) int { return strings.Index(body, `aria-label="Run tag `+s+`"`) }
 	newestFirst := []string{"v2.0.0-rc.10", "v2.0.0-rc.9", "v2.0.0-rc.2", "v2.0.0-rc.1", "v1.0.0"}
@@ -520,7 +520,7 @@ func TestTagsAreNewestVersionFirst(t *testing.T) {
 		}
 	}
 	// And so are the choices a picker offers.
-	_, body = b.do(http.MethodGet, "/waiotech/commits", nil, nil)
+	_, body = b.do(http.MethodGet, "/storefront/commits", nil, nil)
 	first := strings.Index(body, `<option value="v2.0.0-rc.10">tag`)
 	last := strings.Index(body, `<option value="v1.0.0">tag`)
 	if first < 0 || last < 0 || first > last || strings.Index(body, `<option value="main">branch`) > first {
@@ -533,7 +533,7 @@ func TestTagsAreNewestVersionFirst(t *testing.T) {
 func TestABulkPushIsOneLineOfActivity(t *testing.T) {
 	t.Parallel()
 	e := setupGitHTTP(t)
-	_, cred := e.person("darius", false, auth.ScopeWrite)
+	_, cred := e.person("carol", false, auth.ScopeWrite)
 	e.initWork(cred)
 	e.commit("README.md", "# demo\n")
 	e.mustGit(e.work, "push", "--quiet", "origin", "main")
@@ -544,11 +544,11 @@ func TestABulkPushIsOneLineOfActivity(t *testing.T) {
 	}
 	e.mustGit(e.work, append([]string{"push", "--quiet", "origin"}, refs...)...)
 
-	b := signInTo(t, e, "darius")
+	b := signInTo(t, e, "carol")
 	resp, body := b.do(http.MethodGet, "/demo/activity", nil, nil)
 	text := stripTags(body)
 	expect(t, resp, body, http.StatusOK, "v1.0.0-rc.8", "v1.0.0-rc.7", "v1.0.0-rc.6")
-	if !strings.Contains(text, "darius created 8 tags") || !strings.Contains(text, "and 5 more") {
+	if !strings.Contains(text, "carol created 8 tags") || !strings.Contains(text, "and 5 more") {
 		t.Errorf("the push reads:\n%s", text)
 	}
 	if strings.Contains(text, "v1.0.0-rc.1 ") || strings.Count(text, "created") > 3 {

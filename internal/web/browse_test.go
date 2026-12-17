@@ -44,10 +44,10 @@ func TestSplitRepoRef(t *testing.T) {
 		seg, name, refAndPath string
 		hasRef                bool
 	}{
-		{"waiotech", "waiotech", "", false},
-		{"waiotech@develop", "waiotech", "develop", true},
-		{"waiotech@release/1.2/server/app.py", "waiotech", "release/1.2/server/app.py", true},
-		{"waiotech@", "waiotech", "", true},
+		{"storefront", "storefront", "", false},
+		{"storefront@develop", "storefront", "develop", true},
+		{"storefront@release/1.2/server/app.py", "storefront", "release/1.2/server/app.py", true},
+		{"storefront@", "storefront", "", true},
 	}
 	for _, c := range cases {
 		name, refAndPath, hasRef := splitRepoRef(c.seg)
@@ -59,10 +59,10 @@ func TestSplitRepoRef(t *testing.T) {
 }
 
 func TestRefPath(t *testing.T) {
-	if got := refPath("waiotech", "develop", ""); got != "/waiotech@develop" {
+	if got := refPath("storefront", "develop", ""); got != "/storefront@develop" {
 		t.Errorf("refPath(root) = %q", got)
 	}
-	if got := refPath("waiotech", "develop", "server/app.py"); got != "/waiotech@develop/server/app.py" {
+	if got := refPath("storefront", "develop", "server/app.py"); got != "/storefront@develop/server/app.py" {
 		t.Errorf("refPath(file) = %q", got)
 	}
 }
@@ -143,11 +143,11 @@ func writeFile(t *testing.T, dir, name string, content []byte) {
 // and syncs the ref index through the push recorder.
 func seedFilesRepo(t *testing.T, database *postgres.DB, store *git.Store, b *browser) *reposvc.Repo {
 	t.Helper()
-	resp, body := b.do(http.MethodPost, "/repos", url.Values{"name": {"waiotech"}}, nil)
+	resp, body := b.do(http.MethodPost, "/repos", url.Values{"name": {"storefront"}}, nil)
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("create repo: %d\n%s", resp.StatusCode, body)
 	}
-	repo, err := reposvc.NewService(database, nil, "").GetByName(context.Background(), "waiotech")
+	repo, err := reposvc.NewService(database, nil, "").GetByName(context.Background(), "storefront")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,37 +234,37 @@ func mustResolve(t *testing.T, gitRepo *git.Repo, rev string) string {
 
 func TestFilesDirectoryAndFile(t *testing.T) {
 	database, store, b := setupWithStore(t)
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	seedFilesRepo(t, database, store, b)
 
-	resp, body := b.do(http.MethodGet, "/waiotech@main", nil, nil)
+	resp, body := b.do(http.MethodGet, "/storefront@main", nil, nil)
 	expect(t, resp, body, http.StatusOK, "README.md", "server", "binary.bin")
 
-	resp, body = b.do(http.MethodGet, "/waiotech@main/server/app.py", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront@main/server/app.py", nil, nil)
 	expect(t, resp, body, http.StatusOK, "print(&#39;hi&#39;)", "Raw", "Permalink")
 
-	resp, body = b.do(http.MethodGet, "/waiotech@main/server", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront@main/server", nil, nil)
 	expect(t, resp, body, http.StatusOK, "app.py")
 
-	resp, body = b.do(http.MethodGet, "/waiotech@main/binary.bin", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront@main/binary.bin", nil, nil)
 	expect(t, resp, body, http.StatusOK, "binary file")
 
-	resp, body = b.do(http.MethodGet, "/waiotech@main/big.bin", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront@main/big.bin", nil, nil)
 	expect(t, resp, body, http.StatusOK, "too large")
 
-	resp, body = b.do(http.MethodGet, "/waiotech@main/no/such/file", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront@main/no/such/file", nil, nil)
 	expect(t, resp, body, http.StatusNotFound, "no/such/file")
 
-	resp, body = b.do(http.MethodGet, "/waiotech@no-such-ref", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront@no-such-ref", nil, nil)
 	expect(t, resp, body, http.StatusNotFound, "not a branch, tag, or commit")
 
 	// Without JavaScript, the ref picker submits ?ref= and lands on the
 	// same path at the chosen ref.
-	resp, body = b.do(http.MethodGet, "/waiotech@main/server?ref=release/1.2", nil, nil)
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/waiotech@release/1.2/server" {
+	resp, body = b.do(http.MethodGet, "/storefront@main/server?ref=release/1.2", nil, nil)
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/storefront@release/1.2/server" {
 		t.Fatalf("ref picker without JavaScript: %d %q\n%s", resp.StatusCode, resp.Header.Get("Location"), body)
 	}
-	resp, body = b.do(http.MethodGet, "/waiotech@main/server", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront@main/server", nil, nil)
 	expect(t, resp, body, http.StatusOK, `<form class="ref-picker" method="get">`, `class="btn btn-sm no-js-only">Switch</button>`)
 
 	// The file finder does nothing without JavaScript to open its dialog,
@@ -276,10 +276,10 @@ func TestFilesDirectoryAndFile(t *testing.T) {
 
 func TestFilesRaw(t *testing.T) {
 	database, store, b := setupWithStore(t)
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	seedFilesRepo(t, database, store, b)
 
-	resp, body := b.do(http.MethodGet, "/waiotech@main/server/app.py?raw", nil, nil)
+	resp, body := b.do(http.MethodGet, "/storefront@main/server/app.py?raw", nil, nil)
 	if resp.StatusCode != http.StatusOK || body != "print('hi')\n" {
 		t.Fatalf("raw file: %d %q", resp.StatusCode, body)
 	}
@@ -291,30 +291,30 @@ func TestFilesRaw(t *testing.T) {
 		t.Errorf("Content-Disposition = %q", got)
 	}
 
-	resp, _ = b.do(http.MethodGet, "/waiotech@main/binary.bin?raw", nil, nil)
+	resp, _ = b.do(http.MethodGet, "/storefront@main/binary.bin?raw", nil, nil)
 	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "application/octet-stream" {
 		t.Fatalf("raw binary: %d %q", resp.StatusCode, resp.Header.Get("Content-Type"))
 	}
 
-	resp, body = b.do(http.MethodGet, "/waiotech@main/big.bin?raw", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront@main/big.bin?raw", nil, nil)
 	if resp.StatusCode != http.StatusOK || body != strings.Repeat("x", maxFileDisplayBytes+1) {
 		t.Fatalf("large raw download: status %d, size %d", resp.StatusCode, len(body))
 	}
 
-	resp, body = b.do(http.MethodGet, "/waiotech@main?raw", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront@main?raw", nil, nil)
 	expect(t, resp, body, http.StatusNotFound, "raw view")
 }
 
 func TestLongestPrefixRefMatch(t *testing.T) {
 	database, store, b := setupWithStore(t)
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	seedFilesRepo(t, database, store, b)
 
-	resp, body := b.do(http.MethodGet, "/waiotech@release/which.txt?raw", nil, nil)
+	resp, body := b.do(http.MethodGet, "/storefront@release/which.txt?raw", nil, nil)
 	if resp.StatusCode != http.StatusOK || body != "release\n" {
 		t.Fatalf("release/which.txt = %d %q", resp.StatusCode, body)
 	}
-	resp, body = b.do(http.MethodGet, "/waiotech@release/1.2/which.txt?raw", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront@release/1.2/which.txt?raw", nil, nil)
 	if resp.StatusCode != http.StatusOK || body != "release/1.2\n" {
 		t.Fatalf("release/1.2/which.txt = %d %q", resp.StatusCode, body)
 	}
@@ -322,15 +322,15 @@ func TestLongestPrefixRefMatch(t *testing.T) {
 
 func TestFilesAtTagAndCommit(t *testing.T) {
 	database, store, b := setupWithStore(t)
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	seedFilesRepo(t, database, store, b)
 
-	resp, body := b.do(http.MethodGet, "/waiotech@v1.0.0/README.md?raw", nil, nil)
+	resp, body := b.do(http.MethodGet, "/storefront@v1.0.0/README.md?raw", nil, nil)
 	if resp.StatusCode != http.StatusOK || body != "# hello\n" {
 		t.Fatalf("tag content = %d %q", resp.StatusCode, body)
 	}
 
-	gitRepo, err := store.Open(mustRepo(t, database, "waiotech").ID)
+	gitRepo, err := store.Open(mustRepo(t, database, "storefront").ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,7 +348,7 @@ func TestFilesAtTagAndCommit(t *testing.T) {
 		t.Fatal("v1.0.0 not found in Refs()")
 	}
 	short := tagCommit[:10]
-	resp, body = b.do(http.MethodGet, "/waiotech@"+short+"/README.md?raw", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront@"+short+"/README.md?raw", nil, nil)
 	if resp.StatusCode != http.StatusOK || body != "# hello\n" {
 		t.Fatalf("bare commit content = %d %q", resp.StatusCode, body)
 	}
@@ -356,10 +356,10 @@ func TestFilesAtTagAndCommit(t *testing.T) {
 
 func TestPermalinkSurvivesRefMovement(t *testing.T) {
 	database, store, b := setupWithStore(t)
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	seedFilesRepo(t, database, store, b)
 
-	resp, body := b.do(http.MethodGet, "/waiotech@main/README.md", nil, nil)
+	resp, body := b.do(http.MethodGet, "/storefront@main/README.md", nil, nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("files page: %d", resp.StatusCode)
 	}
@@ -370,7 +370,7 @@ func TestPermalinkSurvivesRefMovement(t *testing.T) {
 	linkStart := strings.LastIndex(body[:idx], `href="`) + len(`href="`)
 	linkEnd := strings.Index(body[linkStart:], `"`)
 	permalink := body[linkStart : linkStart+linkEnd]
-	if !strings.HasPrefix(permalink, "/waiotech@") || strings.Contains(permalink, "@main") {
+	if !strings.HasPrefix(permalink, "/storefront@") || strings.Contains(permalink, "@main") {
 		t.Fatalf("permalink = %q, want a commit-hash ref", permalink)
 	}
 
@@ -380,7 +380,7 @@ func TestPermalinkSurvivesRefMovement(t *testing.T) {
 	}
 
 	// Move main forward; the permalink must still show the old content.
-	repo := mustRepo(t, database, "waiotech")
+	repo := mustRepo(t, database, "storefront")
 	barePath, err := store.Path(repo.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -397,7 +397,7 @@ func TestPermalinkSurvivesRefMovement(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || body != "# hello, updated\n" {
 		t.Fatalf("permalink after main moved = %d %q, want the old content unchanged", resp.StatusCode, body)
 	}
-	resp, body = b.do(http.MethodGet, "/waiotech@main/README.md?raw", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront@main/README.md?raw", nil, nil)
 	if resp.StatusCode != http.StatusOK || body != "# hello, moved on\n" {
 		t.Fatalf("@main after moving = %d %q", resp.StatusCode, body)
 	}
@@ -405,11 +405,11 @@ func TestPermalinkSurvivesRefMovement(t *testing.T) {
 
 func TestPathLastChanged(t *testing.T) {
 	database, store, b := setupWithStore(t)
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	seedFilesRepo(t, database, store, b)
 
-	resp, body := b.do(http.MethodGet, "/waiotech@main/README.md", nil, nil)
-	expect(t, resp, body, http.StatusOK, "Last changed in", "Update README", `href="/waiotech/commits?path=README.md&amp;ref=main"`)
+	resp, body := b.do(http.MethodGet, "/storefront@main/README.md", nil, nil)
+	expect(t, resp, body, http.StatusOK, "Last changed in", "Update README", `href="/storefront/commits?path=README.md&amp;ref=main"`)
 	if strings.Contains(body, "data-tab-panel") {
 		t.Error("Files still has tabs")
 	}
@@ -418,10 +418,10 @@ func TestPathLastChanged(t *testing.T) {
 
 func TestCommitView(t *testing.T) {
 	database, store, b := setupWithStore(t)
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	seedFilesRepo(t, database, store, b)
 
-	gitRepo, err := store.Open(mustRepo(t, database, "waiotech").ID)
+	gitRepo, err := store.Open(mustRepo(t, database, "storefront").ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -431,29 +431,29 @@ func TestCommitView(t *testing.T) {
 	}
 	head := commits[0]
 
-	resp, body := b.do(http.MethodGet, "/waiotech/commit/"+head.Hash, nil, nil)
+	resp, body := b.do(http.MethodGet, "/storefront/commit/"+head.Hash, nil, nil)
 	expect(t, resp, body, http.StatusOK, "Update README", "modified", "README.md")
 
-	resp, body = b.do(http.MethodGet, "/waiotech/commit/"+head.Hash[:10], nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/commit/"+head.Hash[:10], nil, nil)
 	expect(t, resp, body, http.StatusOK, "Update README")
 
-	resp, body = b.do(http.MethodGet, "/waiotech/commit/0000000", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/commit/0000000", nil, nil)
 	expect(t, resp, body, http.StatusNotFound, "is not a commit")
 
 	// Only a hash names a commit here: not a ref, and not Git's search
 	// syntax, which would scan every commit message.
 	for _, rev := range []string{"main", ":%2FUpdate", "main~1"} {
-		resp, body = b.do(http.MethodGet, "/waiotech/commit/"+rev, nil, nil)
+		resp, body = b.do(http.MethodGet, "/storefront/commit/"+rev, nil, nil)
 		expect(t, resp, body, http.StatusNotFound, "is not a commit")
 	}
 }
 
 func TestTreePaths(t *testing.T) {
 	database, store, b := setupWithStore(t)
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	seedFilesRepo(t, database, store, b)
 
-	resp, body := b.do(http.MethodGet, "/waiotech/tree-paths?ref=main", nil, nil)
+	resp, body := b.do(http.MethodGet, "/storefront/tree-paths?ref=main", nil, nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("tree-paths: %d", resp.StatusCode)
 	}
@@ -471,17 +471,17 @@ func TestTreePaths(t *testing.T) {
 		}
 	}
 
-	resp, body = b.do(http.MethodGet, "/waiotech/tree-paths", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/tree-paths", nil, nil)
 	expect(t, resp, body, http.StatusUnprocessableEntity, "ref is required")
 }
 
 func TestFilesShapedLikePages(t *testing.T) {
 	database, store, b := setupWithStore(t)
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	seedFilesRepo(t, database, store, b)
 	for path, want := range map[string]string{
-		"/waiotech@main/runs/42?raw":            "not a run\n",
-		"/waiotech@main/settings/info/refs?raw": "not settings\n",
+		"/storefront@main/runs/42?raw":            "not a run\n",
+		"/storefront@main/settings/info/refs?raw": "not settings\n",
 	} {
 		resp, body := b.do(http.MethodGet, path, nil, nil)
 		if resp.StatusCode != http.StatusOK || body != want {

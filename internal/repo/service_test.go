@@ -32,7 +32,7 @@ func TestCreateGetDelete(t *testing.T) {
 	store := newStore(t)
 	svc := NewService(database, store, testSecretKey)
 
-	repo, err := svc.Create(ctx, "waiotech", "  Plant maintenance  ", "develop", "")
+	repo, err := svc.Create(ctx, "storefront", "  Plant maintenance  ", "develop", "")
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -42,13 +42,13 @@ func TestCreateGetDelete(t *testing.T) {
 	if _, err := store.Open(repo.ID); err != nil {
 		t.Fatalf("repository directory missing: %v", err)
 	}
-	for _, name := range []string{"waiotech", "WaioTech"} {
+	for _, name := range []string{"storefront", "Storefront"} {
 		if _, err := svc.Create(ctx, name, "", "", ""); !errors.Is(err, postgres.ErrAlreadyExists) {
 			t.Fatalf("duplicate Create(%q) = %v, want ErrAlreadyExists: names differ by more than case", name, err)
 		}
 	}
 
-	got, err := svc.GetByName(ctx, "waiotech")
+	got, err := svc.GetByName(ctx, "storefront")
 	if err != nil || got.ID != repo.ID {
 		t.Fatalf("GetByName = %+v, %v", got, err)
 	}
@@ -63,7 +63,7 @@ func TestCreateGetDelete(t *testing.T) {
 	if _, err := store.Open(repo.ID); !errors.Is(err, git.ErrNotFound) {
 		t.Fatalf("directory still present after Delete: %v", err)
 	}
-	if _, err := svc.GetByName(ctx, "waiotech"); !errors.Is(err, postgres.ErrNotFound) {
+	if _, err := svc.GetByName(ctx, "storefront"); !errors.Is(err, postgres.ErrNotFound) {
 		t.Fatalf("record still present after Delete: %v", err)
 	}
 	if err := svc.Delete(ctx, repo.ID, ""); !errors.Is(err, postgres.ErrNotFound) {
@@ -346,7 +346,7 @@ func TestVisibilityAndReaders(t *testing.T) {
 	store := newStore(t)
 	svc := NewService(database, store, testSecretKey)
 	people := auth.NewService(database)
-	person, err := people.Create(ctx, "darius", "correct-horse-battery", false, "")
+	person, err := people.Create(ctx, "carol", "correct-horse-battery", false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -432,11 +432,11 @@ func TestListReadable(t *testing.T) {
 	store := newStore(t)
 	svc := NewService(database, store, testSecretKey)
 	people := auth.NewService(database)
-	reader, err := people.Create(ctx, "darius", "correct-horse-battery", false, "")
+	reader, err := people.Create(ctx, "carol", "correct-horse-battery", false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := people.Create(ctx, "mmrzaf", "correct-horse-battery", true, "")
+	other, err := people.Create(ctx, "dave", "correct-horse-battery", true, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -637,7 +637,7 @@ func TestRepositoryCreationQuotaAndHourlyLimit(t *testing.T) {
 	database := pgtest.Open(t)
 	store := newStore(t)
 	svc := NewService(database, store, testSecretKey)
-	person, err := auth.NewService(database).Create(ctx, "darius", "correct-horse-battery", false, "")
+	person, err := auth.NewService(database).Create(ctx, "carol", "correct-horse-battery", false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
