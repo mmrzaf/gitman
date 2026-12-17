@@ -21,7 +21,7 @@ import (
 
 // errDoctorFailed is silent: each failing check already printed what is
 // wrong and what to do, so main must not add a second line.
-var errDoctorFailed = errors.New("doctor found failures")
+var errDoctorFailed = &exitError{code: 1}
 
 type doctor struct {
 	out    io.Writer
