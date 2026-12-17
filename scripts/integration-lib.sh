@@ -93,11 +93,11 @@ start_worker() {
 }
 worker_ready() { [[ $(psql -d "$DATABASE" -tAc "SELECT count(*) FROM workers WHERE ready AND stopped_at IS NULL") -gt 0 ]]; }
 bootstrap_admin() {
-  "$BIN" admin person add --admin darius >"$RUN/admin.txt"
+  "$BIN" admin person add --admin carol >"$RUN/admin.txt"
   local bootstrap; bootstrap=$(awk '/^Password:/ {print $2}' "$RUN/admin.txt")
   PASSWORD='Integration-password-123!'; JAR="$RUN/cookies"
   local code
-  code=$(curl -sS -c "$JAR" -o /dev/null -w '%{http_code}' -H 'Sec-Fetch-Site: same-origin' --data-urlencode username=darius --data-urlencode "password=$bootstrap" "$BASE/login")
+  code=$(curl -sS -c "$JAR" -o /dev/null -w '%{http_code}' -H 'Sec-Fetch-Site: same-origin' --data-urlencode username=carol --data-urlencode "password=$bootstrap" "$BASE/login")
   [[ "$code" == 303 ]] || fail "bootstrap login: $code"
   code=$(curl -sS -b "$JAR" -c "$JAR" -o /dev/null -w '%{http_code}' -H 'Sec-Fetch-Site: same-origin' --data-urlencode "current_password=$bootstrap" --data-urlencode "new_password=$PASSWORD" --data-urlencode "confirm_password=$PASSWORD" "$BASE/me/password")
   [[ "$code" == 303 ]] || fail "bootstrap password change: $code"

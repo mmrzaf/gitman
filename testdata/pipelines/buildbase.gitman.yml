@@ -1,5 +1,5 @@
-# cerv on Gitman. A v* tag, which must match the VERSION file, builds
-# cerv:<version> on the host's Docker. A branch runs nothing.
+# buildbase on Gitman. A v* tag, which must match the VERSION file, builds
+# buildbase:<version> on the host's Docker. A branch runs nothing.
 #
 # Ref rule: v* tags need run and docker.
 image: docker:29-cli
@@ -8,13 +8,13 @@ requires:
   - debian:trixie
 
 images:
-  cerv: {keep: 2}
+  buildbase: {keep: 2}
 
 env:
   DOCKER_BUILDKIT: "1"
   BASE_IMAGE: debian:trixie
-  DEBIAN_MIRROR: http://linux-mirror.liara.ir/repository/debian
-  DEBIAN_SECURITY_MIRROR: http://linux-mirror.liara.ir/repository/debian-security
+  DEBIAN_MIRROR: http://mirror.example.net/debian
+  DEBIAN_SECURITY_MIRROR: http://mirror.example.net/debian-security
 
 steps:
   - name: check the tag matches VERSION
@@ -35,7 +35,7 @@ steps:
     when: tag
     run: |
       set -eu
-      image="cerv:${GITMAN_VERSION#v}"
+      image="buildbase:${GITMAN_VERSION#v}"
       docker build \
         --pull=false \
         --build-arg BASE_IMAGE="$BASE_IMAGE" \
@@ -52,4 +52,4 @@ steps:
     when: tag
     run: |
       set -eu
-      docker run --rm "cerv:${GITMAN_VERSION#v}" --version | grep -qx "cerv $(cat VERSION)"
+      docker run --rm "buildbase:${GITMAN_VERSION#v}" --version | grep -qx "buildbase $(cat VERSION)"

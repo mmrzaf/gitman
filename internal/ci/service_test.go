@@ -534,17 +534,17 @@ func TestCancel(t *testing.T) {
 	svc := NewService(database)
 
 	queued := createQueuedRun(t, database, svc, false)
-	if err := svc.Cancel(ctx, "r1", queued.Number, "darius"); err != nil {
+	if err := svc.Cancel(ctx, "r1", queued.Number, "carol"); err != nil {
 		t.Fatal(err)
 	}
 	var status, reason string
 	if err := database.Pool.QueryRow(ctx, `SELECT status, reason FROM runs WHERE id = $1`, queued.ID).Scan(&status, &reason); err != nil {
 		t.Fatal(err)
 	}
-	if status != "cancelled" || reason != "Cancelled by darius." {
+	if status != "cancelled" || reason != "Cancelled by carol." {
 		t.Fatalf("queued run after Cancel = %s %q", status, reason)
 	}
-	if err := svc.Cancel(ctx, "r1", queued.Number, "darius"); !errors.Is(err, ErrRunFinished) {
+	if err := svc.Cancel(ctx, "r1", queued.Number, "carol"); !errors.Is(err, ErrRunFinished) {
 		t.Fatalf("second Cancel = %v, want ErrRunFinished", err)
 	}
 
@@ -555,7 +555,7 @@ func TestCancel(t *testing.T) {
 	if _, err := svc.ClaimNext(ctx, "w1", 30*time.Minute, []string{"alpine:3.20"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.Cancel(ctx, "r1", running.Number, "darius"); err != nil {
+	if err := svc.Cancel(ctx, "r1", running.Number, "carol"); err != nil {
 		t.Fatal(err)
 	}
 	if reason, err := svc.StopReason(ctx, running.ID); err != nil || reason != "the run was cancelled" {
@@ -567,10 +567,10 @@ func TestCancel(t *testing.T) {
 	if err := database.Pool.QueryRow(ctx, `SELECT status, reason FROM runs WHERE id = $1`, running.ID).Scan(&status, &reason); err != nil {
 		t.Fatal(err)
 	}
-	if status != "cancelled" || reason != "Cancelled by darius." {
+	if status != "cancelled" || reason != "Cancelled by carol." {
 		t.Fatalf("running run after cancellation = %s %q; the requester's reason must be kept", status, reason)
 	}
-	if err := svc.Cancel(ctx, "r1", 999, "darius"); !errors.Is(err, postgres.ErrNotFound) {
+	if err := svc.Cancel(ctx, "r1", 999, "carol"); !errors.Is(err, postgres.ErrNotFound) {
 		t.Fatalf("Cancel(no such run) = %v", err)
 	}
 }
@@ -601,7 +601,7 @@ func TestFailLostRuns(t *testing.T) {
 	if err := database.Pool.QueryRow(ctx, `SELECT status, reason FROM runs WHERE id = $1`, run.ID).Scan(&status, &reason); err != nil {
 		t.Fatal(err)
 	}
-	if status != "failed" || reason != "The worker running it stopped responding." {
+	if status != "failed" || reason != "The worker running it was stopped before the run finished." {
 		t.Fatalf("lost run = %s %q", status, reason)
 	}
 }
@@ -617,7 +617,7 @@ func TestFailLostRunsComparesAgainstTheDatabasesClock(t *testing.T) {
 	database := pgtest.Open(t)
 	seedRepo(t, database, "r1", "demo")
 	svc := NewService(database)
-	createQueuedRun(t, database, svc, false)
+	run := createQueuedRun(t, database, svc, false)
 	if err := svc.RegisterWorker(ctx, "w1", "host"); err != nil {
 		t.Fatal(err)
 	}
@@ -632,6 +632,10 @@ func TestFailLostRunsComparesAgainstTheDatabasesClock(t *testing.T) {
 	}
 	if n, err := svc.FailLostRuns(ctx, time.Minute); err != nil || n != 1 {
 		t.Fatalf("FailLostRuns(1m) with a 90s-old heartbeat = %d, %v; want lost", n, err)
+	}
+	var reason string
+	if err := database.Pool.QueryRow(ctx, `SELECT reason FROM runs WHERE id = $1`, run.ID).Scan(&reason); err != nil || reason != "The worker running it stopped responding." {
+		t.Fatalf("a silent worker's run failed with %q, %v", reason, err)
 	}
 }
 

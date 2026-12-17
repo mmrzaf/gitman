@@ -15,7 +15,7 @@ func TestCreateAndGet(t *testing.T) {
 	database := pgtest.Open(t)
 	svc := NewService(database)
 
-	p, err := svc.Create(ctx, "darius", "correct-horse-battery", true, "")
+	p, err := svc.Create(ctx, "carol", "correct-horse-battery", true, "")
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -26,7 +26,7 @@ func TestCreateAndGet(t *testing.T) {
 		t.Error("expected IsAdmin to be true")
 	}
 
-	byUsername, err := svc.GetByUsername(ctx, "darius")
+	byUsername, err := svc.GetByUsername(ctx, "carol")
 	if err != nil {
 		t.Fatalf("GetByUsername: %v", err)
 	}
@@ -38,7 +38,7 @@ func TestCreateAndGet(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetByID: %v", err)
 	}
-	if byID.Username != "darius" {
+	if byID.Username != "carol" {
 		t.Errorf("GetByID.Username = %q", byID.Username)
 	}
 }
@@ -48,10 +48,10 @@ func TestCreateDuplicateUsername(t *testing.T) {
 	database := pgtest.Open(t)
 	svc := NewService(database)
 
-	if _, err := svc.Create(ctx, "darius", "correct-horse-battery", true, ""); err != nil {
+	if _, err := svc.Create(ctx, "carol", "correct-horse-battery", true, ""); err != nil {
 		t.Fatalf("first Create: %v", err)
 	}
-	for _, username := range []string{"darius", "Darius"} {
+	for _, username := range []string{"carol", "Carol"} {
 		_, err := svc.Create(ctx, username, "another-password1", false, "")
 		if !errors.Is(err, postgres.ErrAlreadyExists) {
 			t.Fatalf("Create(%q) = %v, want postgres.ErrAlreadyExists: usernames differ by more than case", username, err)
@@ -74,7 +74,7 @@ func TestCreateRejectsInvalidPassword(t *testing.T) {
 	database := pgtest.Open(t)
 	svc := NewService(database)
 
-	if _, err := svc.Create(ctx, "darius", "short", false, ""); err == nil {
+	if _, err := svc.Create(ctx, "carol", "short", false, ""); err == nil {
 		t.Fatal("expected an error for a too-short password")
 	}
 }
@@ -118,7 +118,7 @@ func TestDisableRevokesSessionsAndBlocksLogin(t *testing.T) {
 	database := pgtest.Open(t)
 	svc := NewService(database)
 
-	p, err := svc.Create(ctx, "darius", "correct-horse-battery", false, "")
+	p, err := svc.Create(ctx, "carol", "correct-horse-battery", false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestDisableRevokesSessionsAndBlocksLogin(t *testing.T) {
 	if _, err := svc.SessionPerson(ctx, token); !errors.Is(err, ErrInvalidSession) {
 		t.Fatalf("SessionPerson after disable = %v, want ErrInvalidSession", err)
 	}
-	if _, err := svc.VerifyLogin(ctx, "darius", "correct-horse-battery"); !errors.Is(err, ErrDisabled) {
+	if _, err := svc.VerifyLogin(ctx, "carol", "correct-horse-battery"); !errors.Is(err, ErrDisabled) {
 		t.Fatalf("VerifyLogin after disable = %v, want ErrDisabled", err)
 	}
 
@@ -142,7 +142,7 @@ func TestDisableRevokesSessionsAndBlocksLogin(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Enable: %v", err)
 	}
-	if _, err := svc.VerifyLogin(ctx, "darius", password); err != nil {
+	if _, err := svc.VerifyLogin(ctx, "carol", password); err != nil {
 		t.Fatalf("VerifyLogin after enable: %v", err)
 	}
 }
@@ -152,7 +152,7 @@ func TestDisableIsIdempotent(t *testing.T) {
 	database := pgtest.Open(t)
 	svc := NewService(database)
 
-	p, err := svc.Create(ctx, "darius", "correct-horse-battery", false, "")
+	p, err := svc.Create(ctx, "carol", "correct-horse-battery", false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func TestSetAdmin(t *testing.T) {
 	database := pgtest.Open(t)
 	svc := NewService(database)
 
-	p, err := svc.Create(ctx, "darius", "correct-horse-battery", false, "")
+	p, err := svc.Create(ctx, "carol", "correct-horse-battery", false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +190,7 @@ func TestResetPasswordRevokesSessions(t *testing.T) {
 	database := pgtest.Open(t)
 	svc := NewService(database)
 
-	p, err := svc.Create(ctx, "darius", "correct-horse-battery", false, "")
+	p, err := svc.Create(ctx, "carol", "correct-horse-battery", false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,10 +206,10 @@ func TestResetPasswordRevokesSessions(t *testing.T) {
 	if _, err := svc.SessionPerson(ctx, token); !errors.Is(err, ErrInvalidSession) {
 		t.Fatalf("SessionPerson after reset = %v, want ErrInvalidSession", err)
 	}
-	if _, err := svc.VerifyLogin(ctx, "darius", "new-correct-password1"); err != nil {
+	if _, err := svc.VerifyLogin(ctx, "carol", "new-correct-password1"); err != nil {
 		t.Fatalf("VerifyLogin with new password: %v", err)
 	}
-	if _, err := svc.VerifyLogin(ctx, "darius", "correct-horse-battery"); !errors.Is(err, ErrInvalidCredentials) {
+	if _, err := svc.VerifyLogin(ctx, "carol", "correct-horse-battery"); !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("VerifyLogin with old password = %v, want ErrInvalidCredentials", err)
 	}
 }
@@ -229,10 +229,10 @@ func TestVerifyLoginWrongPassword(t *testing.T) {
 	database := pgtest.Open(t)
 	svc := NewService(database)
 
-	if _, err := svc.Create(ctx, "darius", "correct-horse-battery", false, ""); err != nil {
+	if _, err := svc.Create(ctx, "carol", "correct-horse-battery", false, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.VerifyLogin(ctx, "darius", "wrong-password1"); !errors.Is(err, ErrInvalidCredentials) {
+	if _, err := svc.VerifyLogin(ctx, "carol", "wrong-password1"); !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("VerifyLogin(wrong password) = %v, want ErrInvalidCredentials", err)
 	}
 }
@@ -242,7 +242,7 @@ func TestLastAdminIsProtected(t *testing.T) {
 	database := pgtest.Open(t)
 	svc := NewService(database)
 
-	first, err := svc.Create(ctx, "darius", "correct-horse-battery", true, "")
+	first, err := svc.Create(ctx, "carol", "correct-horse-battery", true, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,7 +272,7 @@ func TestChangePassword(t *testing.T) {
 	ctx := context.Background()
 	database := pgtest.Open(t)
 	svc := NewService(database)
-	p, err := svc.Create(ctx, "darius", "correct-horse-battery", false, "")
+	p, err := svc.Create(ctx, "carol", "correct-horse-battery", false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,7 +290,7 @@ func TestChangePassword(t *testing.T) {
 	if _, err := svc.ChangePassword(ctx, p.ID, "correct-horse-battery", "a-new-password"); err != nil {
 		t.Fatalf("ChangePassword: %v", err)
 	}
-	if _, err := svc.VerifyLogin(ctx, "darius", "a-new-password"); err != nil {
+	if _, err := svc.VerifyLogin(ctx, "carol", "a-new-password"); err != nil {
 		t.Fatalf("VerifyLogin with the new password: %v", err)
 	}
 	if _, err := svc.SessionPerson(ctx, token); !errors.Is(err, ErrInvalidSession) {
@@ -306,7 +306,7 @@ func TestChangesAreRecorded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := svc.Create(ctx, "darius", "correct-horse-battery", false, admin.ID)
+	p, err := svc.Create(ctx, "carol", "correct-horse-battery", false, admin.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,8 +319,8 @@ func TestChangesAreRecorded(t *testing.T) {
 
 	var added, disabled int
 	if err := database.Pool.QueryRow(ctx, `
-		SELECT count(*) FILTER (WHERE action = 'person.added' AND detail = 'darius' AND person_id = $1),
-		       count(*) FILTER (WHERE action = 'person.disabled' AND detail = 'darius')
+		SELECT count(*) FILTER (WHERE action = 'person.added' AND detail = 'carol' AND person_id = $1),
+		       count(*) FILTER (WHERE action = 'person.disabled' AND detail = 'carol')
 		FROM events`, admin.ID).Scan(&added, &disabled); err != nil {
 		t.Fatal(err)
 	}

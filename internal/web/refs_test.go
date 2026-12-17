@@ -280,26 +280,26 @@ func TestWebDeleteOffersTheButtonOnlyWhereItWouldBeAllowed(t *testing.T) {
 
 func TestWebDeleteRefusesWhatIsNotARef(t *testing.T) {
 	database, store, b := setupWithStore(t)
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	seedFilesRepo(t, database, store, b)
 
-	resp, body := b.do(http.MethodPost, "/waiotech/refs/delete", url.Values{"ref": {"refs/heads/nope"}}, nil)
+	resp, body := b.do(http.MethodPost, "/storefront/refs/delete", url.Values{"ref": {"refs/heads/nope"}}, nil)
 	expect(t, resp, body, http.StatusNotFound, "has no branch named")
-	resp, body = b.do(http.MethodPost, "/waiotech/refs/delete", url.Values{"ref": {"refs/tags/nope"}}, nil)
+	resp, body = b.do(http.MethodPost, "/storefront/refs/delete", url.Values{"ref": {"refs/tags/nope"}}, nil)
 	expect(t, resp, body, http.StatusNotFound, "has no tag named")
 	for _, ref := range []string{"", "main", "heads/release", "refs/notes/commits", "HEAD", "refs/heads/"} {
-		resp, body = b.do(http.MethodPost, "/waiotech/refs/delete", url.Values{"ref": {ref}}, nil)
+		resp, body = b.do(http.MethodPost, "/storefront/refs/delete", url.Values{"ref": {ref}}, nil)
 		expect(t, resp, body, http.StatusUnprocessableEntity, "Choose a branch or tag to delete.")
 	}
 	// Nothing was deleted by any of them.
-	if resp, body = b.do(http.MethodGet, "/waiotech@release", nil, nil); resp.StatusCode != http.StatusOK {
+	if resp, body = b.do(http.MethodGet, "/storefront@release", nil, nil); resp.StatusCode != http.StatusOK {
 		t.Fatalf("release is gone: %d\n%s", resp.StatusCode, body)
 	}
 	// A request from another site is not carried out.
-	resp, body = b.do(http.MethodPost, "/waiotech/refs/delete", url.Values{"ref": {"refs/heads/release"}},
+	resp, body = b.do(http.MethodPost, "/storefront/refs/delete", url.Values{"ref": {"refs/heads/release"}},
 		map[string]string{"Sec-Fetch-Site": "cross-site"})
 	expect(t, resp, body, http.StatusForbidden)
-	if resp, body = b.do(http.MethodGet, "/waiotech@release", nil, nil); resp.StatusCode != http.StatusOK {
+	if resp, body = b.do(http.MethodGet, "/storefront@release", nil, nil); resp.StatusCode != http.StatusOK {
 		t.Fatalf("release was deleted by a cross-site request: %d\n%s", resp.StatusCode, body)
 	}
 }

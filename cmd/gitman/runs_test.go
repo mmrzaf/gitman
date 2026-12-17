@@ -108,19 +108,29 @@ func (l *trackingListener) opened() int {
 	return l.streams
 }
 
-// trackingConn counts the requests for /events that arrive on it.
+// streamRequest starts a request for /events.
+var streamRequest = []byte("GET /events?")
+
+// trackingConn counts the requests for /events that arrive on it. A
+// request line can arrive split over reads: while a handler answers, the
+// server keeps a one-byte read pending on the connection, and the next
+// request's first byte lands there. So the search runs over the bytes
+// carried from the previous read as well.
 type trackingConn struct {
 	net.Conn
-	l *trackingListener
+	l    *trackingListener
+	tail []byte
 }
 
 func (c *trackingConn) Read(p []byte) (int, error) {
 	n, err := c.Conn.Read(p)
-	if bytes.Contains(p[:n], []byte("GET /events?")) {
+	seen := append(c.tail, p[:n]...)
+	if found := bytes.Count(seen, streamRequest); found > 0 {
 		c.l.mu.Lock()
-		c.l.streams++
+		c.l.streams += found
 		c.l.mu.Unlock()
 	}
+	c.tail = append([]byte(nil), seen[max(0, len(seen)-len(streamRequest)+1):]...)
 	return n, err
 }
 
@@ -376,9 +386,20 @@ func (e *cliEnv) cli(ctx context.Context, name string, args ...string) result {
 }
 
 // start runs a verb in the background; its result arrives on the channel.
+// The verb ends with the test, so one that a failed test left following
+// never runs on into the next test.
 func (e *cliEnv) start(ctx context.Context, name string, args ...string) <-chan result {
+	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan result, 1)
-	go func() { done <- e.cli(ctx, name, args...) }()
+	exited := make(chan struct{})
+	go func() {
+		defer close(exited)
+		done <- e.cli(ctx, name, args...)
+	}()
+	e.t.Cleanup(func() {
+		cancel()
+		<-exited
+	})
 	return done
 }
 
@@ -414,6 +435,17 @@ func TestWaitFollowsAPushToItsOutcome(t *testing.T) {
 	expectExit(t, r, exitPassed, "Run #1 of branch main", "#1 passed    build", "#1 passed    deploy", "Run #1 passed in", e.base+"/example-app/runs/1")
 	if r.errOut != "" {
 		t.Errorf("a passing wait wrote diagnostics: %q", r.errOut)
+	}
+
+	// Waiting again for the finished run says once where it is and once
+	// how it ended.
+	again := e.cli(context.Background(), "wait")
+	expectExit(t, again, exitPassed)
+	if n := strings.Count(again.out, e.base+"/example-app/runs/1"); n != 1 {
+		t.Errorf("the run's address is printed %d times, want once:\n%s", n, again.out)
+	}
+	if n := strings.Count(again.out, "Run #1 passed"); n != 1 || strings.Contains(again.out, "(passed)") {
+		t.Errorf("the run's outcome is printed %d times, want once at the end:\n%s", n, again.out)
 	}
 }
 

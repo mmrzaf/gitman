@@ -60,22 +60,34 @@ var commands = map[string]command{
 }
 
 func main() {
-	if len(os.Args) < 2 {
-		printUsage()
-		os.Exit(1)
+	os.Exit(dispatch(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+// dispatch runs the command args name and returns the exit code. Asked
+// for help, the usage is the answer and goes to stdout; given no command
+// or an unknown one, it is the error and goes to stderr.
+func dispatch(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		printUsage(stderr)
+		return 1
 	}
 
-	name := os.Args[1]
+	name := args[0]
+	if name == "-h" || name == "--help" {
+		printUsage(stdout)
+		return 0
+	}
 	cmd, ok := commands[name]
 	if !ok {
-		fmt.Fprintf(os.Stderr, "gitman: unknown command %q\n\n", name)
-		printUsage()
-		os.Exit(1)
+		fmt.Fprintf(stderr, "gitman: unknown command %q\n\n", name)
+		printUsage(stderr)
+		return 1
 	}
 
-	if err := cmd.run(os.Args[2:]); err != nil {
-		os.Exit(report(err, os.Stderr))
+	if err := cmd.run(args[1:]); err != nil {
+		return report(err, stderr)
 	}
+	return 0
 }
 
 // report prints a command's error, unless the command has already said
@@ -93,9 +105,9 @@ func report(err error, stderr io.Writer) int {
 	return code
 }
 
-func printUsage() {
-	fmt.Fprintln(os.Stderr, "usage: gitman <command> [arguments]")
-	fmt.Fprintln(os.Stderr, "\ncommands:")
+func printUsage(w io.Writer) {
+	fmt.Fprintln(w, "usage: gitman <command> [arguments]")
+	fmt.Fprintln(w, "\ncommands:")
 
 	names := make([]string, 0, len(commands))
 	for name := range commands {
@@ -104,7 +116,7 @@ func printUsage() {
 	sort.Strings(names)
 
 	for _, name := range names {
-		fmt.Fprintf(os.Stderr, "  %-10s %s\n", name, commands[name].summary)
+		fmt.Fprintf(w, "  %-10s %s\n", name, commands[name].summary)
 	}
 }
 

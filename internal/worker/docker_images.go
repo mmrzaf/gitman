@@ -14,19 +14,26 @@ import (
 	"github.com/mmrzaf/gitman/internal/ci"
 )
 
-// EngineID identifies a Docker host across worker process and container restarts.
-func (d *Docker) EngineID(ctx context.Context) (string, error) {
+// Engine is a Docker host as Docker itself names it. ID identifies the host
+// across worker process and container restarts; Name is the host's own name,
+// which a worker running in a container cannot read from its own hostname.
+type Engine struct {
+	ID, Name string
+}
+
+// Engine reads the identity of the Docker host the worker drives.
+func (d *Docker) Engine(ctx context.Context) (Engine, error) {
 	ctx, stop := context.WithTimeout(ctx, 10*time.Second)
 	defer stop()
-	out, err := d.command(ctx, "info", "--format", "{{.ID}}").Output()
+	out, err := d.command(ctx, "info", "--format", "{{.ID}} {{.Name}}").Output()
 	if err != nil {
-		return "", err
+		return Engine{}, err
 	}
-	engine := strings.TrimSpace(string(out))
-	if engine == "" {
-		return "", errors.New("Docker engine has no identity")
+	fields := strings.Fields(string(out))
+	if len(fields) != 2 {
+		return Engine{}, fmt.Errorf("Docker engine has no identity: %q", strings.TrimSpace(string(out)))
 	}
-	return engine, nil
+	return Engine{ID: fields[0], Name: fields[1]}, nil
 }
 
 // imageListRow is one line of "docker image ls --format '{{json .}}'".

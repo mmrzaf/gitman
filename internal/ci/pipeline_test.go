@@ -128,12 +128,12 @@ func TestRunContextVersionFallsBackWhenTagSanitizesToEmpty(t *testing.T) {
 
 func TestRunContextVariables(t *testing.T) {
 	rc := RunContext{
-		Repo: "waiotech", RunNumber: 142, Commit: "3f2a91cb1de00000000000000000000000000000",
+		Repo: "storefront", RunNumber: 142, Commit: "3f2a91cb1de00000000000000000000000000000",
 		RefKind: git.KindBranch, RefName: "develop", Target: "staging",
 	}
 	vars := rc.Variables()
 	want := map[string]string{
-		"GITMAN_REPO":     "waiotech",
+		"GITMAN_REPO":     "storefront",
 		"GITMAN_RUN":      "142",
 		"GITMAN_COMMIT":   "3f2a91cb1de00000000000000000000000000000",
 		"GITMAN_SHORT":    "3f2a91c",
@@ -766,8 +766,8 @@ func TestParseRejectsTooManyImages(t *testing.T) {
 	wantParseError(t, b.String(), "images: 33 images")
 }
 
-func TestGoldenSmsGateway(t *testing.T) {
-	cfg := loadFixture(t, "sms-gateway.gitman.yml")
+func TestGoldenNotifier(t *testing.T) {
+	cfg := loadFixture(t, "notifier.gitman.yml")
 
 	assertStringSlicesEqual(t, stepNames(cfg), []string{"build image", "check image", "deploy"})
 
@@ -790,7 +790,7 @@ func TestGoldenSmsGateway(t *testing.T) {
 }
 
 func TestGoldenCerv(t *testing.T) {
-	cfg := loadFixture(t, "cerv.gitman.yml")
+	cfg := loadFixture(t, "buildbase.gitman.yml")
 
 	assertStringSlicesEqual(t, stepNames(cfg), []string{"check the tag matches VERSION", "build image", "check image"})
 
@@ -799,7 +799,7 @@ func TestGoldenCerv(t *testing.T) {
 	}
 
 	// Every step is gated by when: tag, which checks the ref kind
-	// directly and does not depend on any target matching (cerv declares
+	// directly and does not depend on any target matching (buildbase declares
 	// none). A branch push therefore runs nothing.
 	if running := runningSteps(cfg, git.KindBranch, "develop"); len(running) != 0 {
 		t.Fatalf("expected no steps to run for a branch push, got %v", running)
@@ -809,8 +809,8 @@ func TestGoldenCerv(t *testing.T) {
 	assertStringSlicesEqual(t, runningSteps(cfg, git.KindTag, "v1.0.0"), []string{"check the tag matches VERSION", "build image", "check image"})
 }
 
-func TestGoldenWaiotech(t *testing.T) {
-	cfg := loadFixture(t, "waiotech.gitman.yml")
+func TestGoldenStorefront(t *testing.T) {
+	cfg := loadFixture(t, "storefront.gitman.yml")
 
 	wantSteps := []string{"build server", "build dashboard", "build admin", "build website", "build deployer", "deploy"}
 	assertStringSlicesEqual(t, stepNames(cfg), wantSteps)
@@ -848,10 +848,10 @@ func TestGoldenWaiotech(t *testing.T) {
 	// The deploy step's own logic picks DEPLOY_DIR from the resolved
 	// target's env, not from a shell if-statement: confirm both targets
 	// actually carry it.
-	if staging.Env["DEPLOY_DIR"] != "/srv/apps/waiotech-stage" {
+	if staging.Env["DEPLOY_DIR"] != "/srv/apps/storefront-stage" {
 		t.Errorf("staging DEPLOY_DIR = %q", staging.Env["DEPLOY_DIR"])
 	}
-	if production.Env["DEPLOY_DIR"] != "/srv/apps/waiotech" {
+	if production.Env["DEPLOY_DIR"] != "/srv/apps/storefront" {
 		t.Errorf("production DEPLOY_DIR = %q", production.Env["DEPLOY_DIR"])
 	}
 }

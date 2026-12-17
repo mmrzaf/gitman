@@ -23,6 +23,7 @@ import (
 	"github.com/mmrzaf/gitman/internal/activity"
 	"github.com/mmrzaf/gitman/internal/apperr"
 	"github.com/mmrzaf/gitman/internal/auth"
+	"github.com/mmrzaf/gitman/internal/ci"
 	"github.com/mmrzaf/gitman/internal/git"
 	reposvc "github.com/mmrzaf/gitman/internal/repo"
 )
@@ -56,6 +57,7 @@ func loadViews(assets *assets) (*views, error) {
 		"duration":    formatDuration,
 		"seconds":     func(d time.Duration) int64 { return int64(d / time.Second) },
 		"bytes":       formatBytes,
+		"operation":   func(kind any) string { return operationLabel(fmt.Sprint(kind)) },
 		"deref":       func(p *int) int { return *p },
 		"lineKind":    lineKind,
 		"dirOf":       dirOf,
@@ -452,6 +454,26 @@ var eventDescriptions = map[string]string{
 	activity.RepoReaderRemoved:        "removed a reader",
 	activity.RepoDefaultPushChanged:   "changed the default push policy",
 	activity.RepoDefaultBranchChanged: "changed the default branch",
+}
+
+// operationLabels names each kind of durable operation as the Workers and
+// Operations pages show it.
+var operationLabels = map[string]string{
+	string(ci.ImageOperationRemove): "Remove images",
+	string(ci.ImageOperationPrune):  "Prune images",
+	string(ci.ImageOperationCache):  "Trim build cache",
+	"create":                        "Create repository",
+	"delete":                        "Delete repository",
+	"head":                          "Change default branch",
+	"push":                          "Record push",
+}
+
+// operationLabel names an operation kind; a kind with no label shows as is.
+func operationLabel(kind string) string {
+	if label, ok := operationLabels[kind]; ok {
+		return label
+	}
+	return kind
 }
 
 // actorLabel names who acted when the stored actor is empty. A worker's own

@@ -42,7 +42,7 @@ const browser = await chromium.launch(
 );
 const scriptErrors = [];
 
-// signedIn is a fresh browser context with darius signed in, and a page.
+// signedIn is a fresh browser context with carol signed in, and a page.
 async function signedIn(options = {}) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, ...options });
   const page = await context.newPage();
@@ -51,7 +51,7 @@ async function signedIn(options = {}) {
 }
 async function signIn(page) {
   await page.goto(`${base}/login`);
-  await page.fill("#f-username", "darius");
+  await page.fill("#f-username", "carol");
   await page.fill("#f-password", password);
   await Promise.all([page.waitForURL(`${base}/`), page.click("button[type=submit]")]);
 }
@@ -339,11 +339,11 @@ const query = (page) => new URL(page.url()).searchParams;
   await page.keyboard.press("Control+K");
   const input = page.locator("dialog[open] input[role=combobox]");
   check("Ctrl+K opens the palette with the search focused", await until(() => input.evaluate((el) => el === document.activeElement), 3000));
-  await input.fill("waiote");
+  await input.fill("storef");
   await until(async () => (await page.locator("dialog[open] [role=option]").count()) > 0, 5000);
   check("the palette's search marks the active choice", !!(await input.getAttribute("aria-activedescendant")));
-  await Promise.all([page.waitForURL(`${base}/waiotech`), page.keyboard.press("Enter")]);
-  check("Enter goes to the palette's choice", page.url() === `${base}/waiotech`);
+  await Promise.all([page.waitForURL(`${base}/storefront`), page.keyboard.press("Enter")]);
+  check("Enter goes to the palette's choice", page.url() === `${base}/storefront`);
   await page.goto(`${base}/demo/runs/3`);
   await page.keyboard.press("Control+K");
   await page.locator("dialog[open] input[role=combobox]").fill("raw output");
@@ -561,7 +561,7 @@ for (const scheme of ["light", "dark"]) {
 // ---- Dashboard panels fit the desktop window ----------
 {
   const { context, page } = await signedIn({ viewport: { width: 1440, height: 900 } });
-  for (const path of ["/", "/demo", "/sms-gateway"]) {
+  for (const path of ["/", "/demo", "/notifier"]) {
     await page.goto(base + path);
     const fit = await page.evaluate(() => ({
       scroll: document.documentElement.scrollHeight, height: innerHeight,
@@ -673,7 +673,7 @@ for (const scheme of ["light", "dark"]) {
   const context = await browser.newContext({ javaScriptEnabled: false });
   const page = await context.newPage();
   await page.goto(`${base}/login`);
-  await page.fill("#f-username", "darius");
+  await page.fill("#f-username", "carol");
   await page.fill("#f-password", password);
   await page.click("button[type=submit]");
   await page.waitForURL(`${base}/`).catch(() => {});
@@ -711,7 +711,7 @@ for (const scheme of ["light", "dark"]) {
   await page.fill("#f-description", description);
   await Promise.all([page.waitForURL(`${base}/demo/settings`), page.click("[data-inline-form] button[type=submit]")]);
   await page.click("a.palette-button");
-  check("Jump to is a page without JavaScript", page.url() === `${base}/jump` && (await page.locator("a[href='/waiotech']").count()) > 0);
+  check("Jump to is a page without JavaScript", page.url() === `${base}/jump` && (await page.locator("a[href='/storefront']").count()) > 0);
   await context.close();
 }
 

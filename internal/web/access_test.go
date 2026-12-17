@@ -32,7 +32,7 @@ func signIn(t *testing.T, database *postgres.DB, b *browser, username string, ad
 
 func TestMeChangePassword(t *testing.T) {
 	database, b := setup(t)
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 
 	resp, body := b.do(http.MethodPost, "/me/password", url.Values{
 		"current_password": {"wrong"}, "new_password": {"a-new-password"}, "confirm_password": {"a-new-password"},
@@ -61,9 +61,9 @@ func TestMeChangePassword(t *testing.T) {
 	// The new password now works from a fresh browser; the old one no
 	// longer does.
 	fresh := newBrowser(t, b.server)
-	resp, body = login(fresh, "darius", "correct-horse-battery", "/")
+	resp, body = login(fresh, "carol", "correct-horse-battery", "/")
 	expect(t, resp, body, http.StatusUnauthorized, "Wrong username or password.")
-	resp, _ = login(fresh, "darius", "a-new-password", "/")
+	resp, _ = login(fresh, "carol", "a-new-password", "/")
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("sign in with the new password: %d", resp.StatusCode)
 	}
@@ -71,7 +71,7 @@ func TestMeChangePassword(t *testing.T) {
 
 func TestMeTokens(t *testing.T) {
 	database, b := setup(t)
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	if _, err := database.Q.Exec(t.Context(), `INSERT INTO repos (id, name) VALUES ('token-repo', 'token-repo')`); err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestMeTokens(t *testing.T) {
 	resp, body = b.do(http.MethodPost, "/me/tokens", url.Values{"name": {""}, "scope": {"read"}}, nil)
 	expect(t, resp, body, http.StatusUnprocessableEntity, "Enter a name.")
 
-	tokens, err := auth.NewService(database).ListTokens(context.Background(), mustPerson(t, database, "darius").ID)
+	tokens, err := auth.NewService(database).ListTokens(context.Background(), mustPerson(t, database, "carol").ID)
 	if err != nil || len(tokens) != 1 {
 		t.Fatalf("ListTokens = %v, %v", tokens, err)
 	}
@@ -180,7 +180,7 @@ func TestSigningYourselfOutClearsTheSessionCookie(t *testing.T) {
 
 func TestPeopleRequiresAdmin(t *testing.T) {
 	database, b := setup(t)
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	resp, body := b.do(http.MethodGet, "/people", nil, nil)
 	expect(t, resp, body, http.StatusForbidden, "Only admins")
 }
@@ -292,39 +292,39 @@ func TestRepoCreateAndSettings(t *testing.T) {
 	database, b := setup(t)
 	signIn(t, database, b, "lead", true)
 
-	resp, body := b.do(http.MethodPost, "/repos", url.Values{"name": {"waiotech"}, "description": {"Plant maintenance"}}, nil)
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/waiotech/settings" {
+	resp, body := b.do(http.MethodPost, "/repos", url.Values{"name": {"storefront"}, "description": {"Plant maintenance"}}, nil)
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/storefront/settings" {
 		t.Fatalf("create: %d %q\n%s", resp.StatusCode, resp.Header.Get("Location"), body)
 	}
 	resp, body = b.do(http.MethodGet, "/", nil, nil)
-	expect(t, resp, body, http.StatusOK, "waiotech", "Plant maintenance")
+	expect(t, resp, body, http.StatusOK, "storefront", "Plant maintenance")
 
-	resp, body = b.do(http.MethodPost, "/repos", url.Values{"name": {"waiotech"}}, nil)
+	resp, body = b.do(http.MethodPost, "/repos", url.Values{"name": {"storefront"}}, nil)
 	expect(t, resp, body, http.StatusUnprocessableEntity, "already exists")
 
 	resp, body = b.do(http.MethodPost, "/repos", url.Values{"name": {"people"}}, nil)
 	expect(t, resp, body, http.StatusUnprocessableEntity, "reserved")
 
-	resp, body = b.do(http.MethodGet, "/waiotech/settings", nil, nil)
-	expect(t, resp, body, http.StatusOK, "waiotech", "No rules yet", "No secrets yet")
+	resp, body = b.do(http.MethodGet, "/storefront/settings", nil, nil)
+	expect(t, resp, body, http.StatusOK, "storefront", "No rules yet", "No secrets yet")
 
-	resp, _ = b.do(http.MethodPost, "/waiotech/settings/description", url.Values{"description": {"Updated"}}, nil)
+	resp, _ = b.do(http.MethodPost, "/storefront/settings/description", url.Values{"description": {"Updated"}}, nil)
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("description: %d", resp.StatusCode)
 	}
-	resp, body = b.do(http.MethodGet, "/waiotech/settings", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/settings", nil, nil)
 	expect(t, resp, body, http.StatusOK, "Updated")
 
-	resp, _ = b.do(http.MethodPost, "/waiotech/settings/rules", url.Values{
+	resp, _ = b.do(http.MethodPost, "/storefront/settings/rules", url.Values{
 		"kind": {"branch"}, "pattern": {"main"}, "push_policy": {"everyone"}, "run_on_push": {"on"}, "allow_deploy": {"on"},
 	}, nil)
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("save rule: %d", resp.StatusCode)
 	}
-	resp, body = b.do(http.MethodGet, "/waiotech/settings", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/settings", nil, nil)
 	expect(t, resp, body, http.StatusOK, "main", "everyone", "run", "deploy")
 
-	resp, body = b.do(http.MethodPost, "/waiotech/settings/rules", url.Values{
+	resp, body = b.do(http.MethodPost, "/storefront/settings/rules", url.Values{
 		"kind": {"branch"}, "pattern": {"has space"}, "push_policy": {"everyone"},
 	}, nil)
 	expect(t, resp, body, http.StatusUnprocessableEntity)
@@ -332,7 +332,7 @@ func TestRepoCreateAndSettings(t *testing.T) {
 	// A rule that fails is shown again with everything that was chosen,
 	// not only the pattern.
 	lead := mustPerson(t, database, "lead")
-	resp, body = b.do(http.MethodPost, "/waiotech/settings/rules", url.Values{
+	resp, body = b.do(http.MethodPost, "/storefront/settings/rules", url.Values{
 		"kind": {"tag"}, "pattern": {"v 1"}, "push_policy": {"people"}, "push_people": {lead.ID},
 		"allow_force": {"on"}, "allow_deploy": {"on"},
 	}, nil)
@@ -347,7 +347,7 @@ func TestRepoCreateAndSettings(t *testing.T) {
 
 	// A link opens a saved rule for editing, filled in from the rule, with
 	// its branch or tag fixed: a rule is known by it.
-	resp, body = b.do(http.MethodGet, "/waiotech/settings?tab=rules&dialog=rule-edit&kind=branch&pattern=main", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/settings?tab=rules&dialog=rule-edit&kind=branch&pattern=main", nil, nil)
 	expect(t, resp, body, http.StatusOK, `id="rule-edit" aria-labelledby="rule-edit-title" data-dialog data-dialog-params="kind pattern" open>`,
 		`<input type="hidden" name="mode" value="edit">`, `<input type="hidden" name="pattern" value="main">`,
 		`name="run_on_push" checked>`, `name="allow_deploy" checked>`, `name="push_policy" value="everyone" checked>`)
@@ -355,63 +355,63 @@ func TestRepoCreateAndSettings(t *testing.T) {
 		t.Error("the edited rule came back allowing Docker, which it does not")
 	}
 	// A rule that does not exist opens nothing.
-	resp, body = b.do(http.MethodGet, "/waiotech/settings?tab=rules&dialog=rule-edit&kind=branch&pattern=nope", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/settings?tab=rules&dialog=rule-edit&kind=branch&pattern=nope", nil, nil)
 	expect(t, resp, body, http.StatusOK)
 	if strings.Contains(body, `id="rule-edit"`) {
 		t.Error("an edit dialog opened for a rule that does not exist")
 	}
 	// An edit that fails comes back in the edit dialog.
-	resp, body = b.do(http.MethodPost, "/waiotech/settings/rules", url.Values{
+	resp, body = b.do(http.MethodPost, "/storefront/settings/rules", url.Values{
 		"mode": {"edit"}, "kind": {"branch"}, "pattern": {"main"}, "push_policy": {"people"},
 	}, nil)
 	expect(t, resp, body, http.StatusUnprocessableEntity, `id="rule-edit" aria-labelledby="rule-edit-title" data-dialog data-dialog-params="kind pattern" open>`)
 
-	resp, _ = b.do(http.MethodPost, "/waiotech/settings/rules/delete", url.Values{"kind": {"branch"}, "pattern": {"main"}}, nil)
+	resp, _ = b.do(http.MethodPost, "/storefront/settings/rules/delete", url.Values{"kind": {"branch"}, "pattern": {"main"}}, nil)
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("delete rule: %d", resp.StatusCode)
 	}
-	resp, body = b.do(http.MethodGet, "/waiotech/settings", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/settings", nil, nil)
 	expect(t, resp, body, http.StatusOK, "No rules yet")
 
-	resp, _ = b.do(http.MethodPost, "/waiotech/settings/secrets", url.Values{"key": {"DEPLOY_TOKEN"}, "value": {"hunter2"}}, nil)
+	resp, _ = b.do(http.MethodPost, "/storefront/settings/secrets", url.Values{"key": {"DEPLOY_TOKEN"}, "value": {"hunter2"}}, nil)
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("save secret: %d", resp.StatusCode)
 	}
-	resp, body = b.do(http.MethodGet, "/waiotech/settings", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/settings", nil, nil)
 	expect(t, resp, body, http.StatusOK, "DEPLOY_TOKEN")
 	if strings.Contains(body, "hunter2") {
 		t.Fatal("the secret's plaintext value appeared in the page")
 	}
-	resp, body = b.do(http.MethodGet, "/waiotech/settings?tab=secrets&dialog=secret-replace&key=DEPLOY_TOKEN", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/settings?tab=secrets&dialog=secret-replace&key=DEPLOY_TOKEN", nil, nil)
 	expect(t, resp, body, http.StatusOK, `id="secret-replace" aria-labelledby="secret-replace-title" data-dialog data-dialog-params="key" open>`,
 		`<input type="hidden" name="key" value="DEPLOY_TOKEN">`)
 	if strings.Contains(body, "hunter2") {
 		t.Fatal("the secret's plaintext value appeared in the replace dialog")
 	}
 
-	resp, body = b.do(http.MethodPost, "/waiotech/settings/secrets", url.Values{"key": {"bad key"}, "value": {"x"}}, nil)
+	resp, body = b.do(http.MethodPost, "/storefront/settings/secrets", url.Values{"key": {"bad key"}, "value": {"x"}}, nil)
 	expect(t, resp, body, http.StatusUnprocessableEntity)
 
-	resp, _ = b.do(http.MethodPost, "/waiotech/settings/secrets/delete", url.Values{"key": {"DEPLOY_TOKEN"}}, nil)
+	resp, _ = b.do(http.MethodPost, "/storefront/settings/secrets/delete", url.Values{"key": {"DEPLOY_TOKEN"}}, nil)
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("delete secret: %d", resp.StatusCode)
 	}
-	resp, body = b.do(http.MethodGet, "/waiotech/settings", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/settings", nil, nil)
 	expect(t, resp, body, http.StatusOK, "No secrets yet")
 
-	resp, body = b.do(http.MethodPost, "/waiotech/settings/delete", url.Values{"confirm_name": {"wrong-name"}}, nil)
+	resp, body = b.do(http.MethodPost, "/storefront/settings/delete", url.Values{"confirm_name": {"wrong-name"}}, nil)
 	expect(t, resp, body, http.StatusUnprocessableEntity, "Type")
 
-	resp, _ = b.do(http.MethodPost, "/waiotech/settings/delete", url.Values{"confirm_name": {"waiotech"}}, nil)
+	resp, _ = b.do(http.MethodPost, "/storefront/settings/delete", url.Values{"confirm_name": {"storefront"}}, nil)
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("delete: %d", resp.StatusCode)
 	}
 	resp, body = b.do(http.MethodGet, "/", nil, nil)
-	expect(t, resp, body, http.StatusOK, "Deleted waiotech.")
-	if strings.Contains(body, "waiotech.git") {
+	expect(t, resp, body, http.StatusOK, "Deleted storefront.")
+	if strings.Contains(body, "storefront.git") {
 		t.Fatal("the deleted repository is still listed")
 	}
-	if _, err := reposvc.NewService(database, nil, "").GetByName(context.Background(), "waiotech"); err == nil {
+	if _, err := reposvc.NewService(database, nil, "").GetByName(context.Background(), "storefront"); err == nil {
 		t.Fatal("the repository record still exists")
 	}
 }
@@ -419,16 +419,16 @@ func TestRepoCreateAndSettings(t *testing.T) {
 func TestRepoSettingsRequiresAdmin(t *testing.T) {
 	database, b := setup(t)
 	signIn(t, database, b, "lead", true)
-	resp, _ := b.do(http.MethodPost, "/repos", url.Values{"name": {"waiotech"}}, nil)
+	resp, _ := b.do(http.MethodPost, "/repos", url.Values{"name": {"storefront"}}, nil)
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("create: %d", resp.StatusCode)
 	}
 
 	member := newBrowser(t, b.server)
-	signIn(t, database, member, "darius", false)
-	resp, body := member.do(http.MethodGet, "/waiotech/settings", nil, nil)
+	signIn(t, database, member, "carol", false)
+	resp, body := member.do(http.MethodGet, "/storefront/settings", nil, nil)
 	expect(t, resp, body, http.StatusForbidden, "Only admins")
-	resp, body = member.do(http.MethodPost, "/waiotech/settings/delete", url.Values{"confirm_name": {"waiotech"}}, nil)
+	resp, body = member.do(http.MethodPost, "/storefront/settings/delete", url.Values{"confirm_name": {"storefront"}}, nil)
 	expect(t, resp, body, http.StatusForbidden, "Only admins")
 }
 
@@ -447,13 +447,13 @@ func TestSecretsUnavailableWithoutInstanceKey(t *testing.T) {
 	b := newBrowser(t, server)
 	signIn(t, database, b, "lead", true)
 
-	if _, err := reposvc.NewService(database, store, "").Create(context.Background(), "waiotech", "", "main", ""); err != nil {
+	if _, err := reposvc.NewService(database, store, "").Create(context.Background(), "storefront", "", "main", ""); err != nil {
 		t.Fatal(err)
 	}
-	resp, body := b.do(http.MethodGet, "/waiotech/settings", nil, nil)
+	resp, body := b.do(http.MethodGet, "/storefront/settings", nil, nil)
 	expect(t, resp, body, http.StatusOK, "GITMAN_SECRET_KEY is not configured")
 
-	resp, body = b.do(http.MethodPost, "/waiotech/settings/secrets", url.Values{"key": {"X"}, "value": {"y"}}, nil)
+	resp, body = b.do(http.MethodPost, "/storefront/settings/secrets", url.Values{"key": {"X"}, "value": {"y"}}, nil)
 	expect(t, resp, body, http.StatusUnprocessableEntity, "GITMAN_SECRET_KEY is not configured")
 }
 
@@ -466,17 +466,17 @@ func newWebStore(t *testing.T) *git.Store {
 
 func TestRepositoryPage(t *testing.T) {
 	database, b := setup(t)
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 
 	// A member, who cannot open the settings, lands on the repository.
-	resp, _ := b.do(http.MethodPost, "/repos", url.Values{"name": {"waiotech"}, "description": {"Plant maintenance"}}, nil)
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/waiotech" {
+	resp, _ := b.do(http.MethodPost, "/repos", url.Values{"name": {"storefront"}, "description": {"Plant maintenance"}}, nil)
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/storefront" {
 		t.Fatalf("create: %d %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
 
-	resp, body := b.do(http.MethodGet, "/waiotech", nil, nil)
-	expect(t, resp, body, http.StatusOK, "Created waiotech.")
-	expect(t, resp, body, http.StatusOK, "waiotech", "Plant maintenance", "http://gitman.test/waiotech.git", "No pushes yet",
+	resp, body := b.do(http.MethodGet, "/storefront", nil, nil)
+	expect(t, resp, body, http.StatusOK, "Created storefront.")
+	expect(t, resp, body, http.StatusOK, "storefront", "Plant maintenance", "http://gitman.test/storefront.git", "No pushes yet",
 		// Nothing has shipped, and the Overview says so, in a panel that is
 		// there for the first deployment to appear in on a live page.
 		`data-live-region="targets"`, "Nothing deployed yet")
@@ -484,7 +484,7 @@ func TestRepositoryPage(t *testing.T) {
 		t.Error("a non-admin should not see a Settings link")
 	}
 
-	repo, err := reposvc.NewService(database, nil, "").GetByName(context.Background(), "waiotech")
+	repo, err := reposvc.NewService(database, nil, "").GetByName(context.Background(), "storefront")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -504,12 +504,12 @@ func TestRepositoryPage(t *testing.T) {
 	exec(`INSERT INTO push_updates (id, push_id, kind, name, old_commit, new_commit)
 	      VALUES ('pu1', 'push1', 'branch', 'main', repeat('0',40), repeat('a',40))`)
 
-	resp, body = b.do(http.MethodGet, "/waiotech", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront", nil, nil)
 	expect(t, resp, body, http.StatusOK, "main", "default", "staging", "v1", "passed", "#1")
 
 	admin := newBrowser(t, b.server)
 	signIn(t, database, admin, "lead", true)
-	resp, body = admin.do(http.MethodGet, "/waiotech", nil, nil)
+	resp, body = admin.do(http.MethodGet, "/storefront", nil, nil)
 	expect(t, resp, body, http.StatusOK, "Settings")
 
 	resp, body = admin.do(http.MethodGet, "/no-such-repo", nil, nil)
@@ -522,32 +522,32 @@ func TestRepositoryPage(t *testing.T) {
 func TestJumpPage(t *testing.T) {
 	database, b := setup(t)
 	signIn(t, database, b, "lead", true)
-	if resp, _ := b.do(http.MethodPost, "/repos", url.Values{"name": {"waiotech"}, "description": {"Plant maintenance"}}, nil); resp.StatusCode != http.StatusSeeOther {
+	if resp, _ := b.do(http.MethodPost, "/repos", url.Values{"name": {"storefront"}, "description": {"Plant maintenance"}}, nil); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("create: %d", resp.StatusCode)
 	}
 	resp, body := b.do(http.MethodGet, "/jump", nil, nil)
-	expect(t, resp, body, http.StatusOK, `data-jump`, `href="/waiotech" data-group="Repositories"`, `data-hint="Plant maintenance"`,
-		`href="/waiotech@main" data-group="Files"`, `href="/waiotech/settings" data-group="Settings"`, `href="/people" data-group="Go to"`)
+	expect(t, resp, body, http.StatusOK, `data-jump`, `href="/storefront" data-group="Repositories"`, `data-hint="Plant maintenance"`,
+		`href="/storefront@main" data-group="Files"`, `href="/storefront/settings" data-group="Settings"`, `href="/people" data-group="Go to"`)
 
 	member := newBrowser(t, b.server)
-	signIn(t, database, member, "darius", false)
+	signIn(t, database, member, "carol", false)
 	resp, body = member.do(http.MethodGet, "/jump", nil, nil)
-	expect(t, resp, body, http.StatusOK, `href="/waiotech" data-group="Repositories"`)
-	if strings.Contains(body, `/waiotech/settings`) || strings.Contains(body, `href="/people"`) || strings.Contains(body, `class="topbar-link"`) {
+	expect(t, resp, body, http.StatusOK, `href="/storefront" data-group="Repositories"`)
+	if strings.Contains(body, `/storefront/settings`) || strings.Contains(body, `href="/people"`) || strings.Contains(body, `class="topbar-link"`) {
 		t.Error("a member is offered pages only admins may open")
 	}
 }
 
 func TestMeTokenDefaultsToAllRepositoriesAndValidatesSelection(t *testing.T) {
 	db, b := setup(t)
-	signIn(t, db, b, "darius", false)
+	signIn(t, db, b, "carol", false)
 	resp, _ := b.do(http.MethodPost, "/me/tokens", url.Values{"name": {"laptop"}}, nil)
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("token POST = %d", resp.StatusCode)
 	}
 	resp, body := b.do(http.MethodGet, "/me", nil, nil)
 	expect(t, resp, body, http.StatusOK, "Your new token", "All repositories")
-	tokens, err := auth.NewService(db).ListTokens(t.Context(), mustPerson(t, db, "darius").ID)
+	tokens, err := auth.NewService(db).ListTokens(t.Context(), mustPerson(t, db, "carol").ID)
 	if err != nil || len(tokens) != 1 || !tokens[0].AllRepositories {
 		t.Fatalf("tokens=%v err=%v", tokens, err)
 	}

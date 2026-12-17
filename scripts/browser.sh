@@ -11,15 +11,15 @@ bootstrap_admin
 "$BIN" admin person add arash >/dev/null
 "$BIN" admin person disable arash >/dev/null
 "$BIN" admin repo create --description "Payments API — the service behind checkout, refunds and payouts" demo >/dev/null
-"$BIN" admin repo create --description "Marketing site, dashboard and admin" waiotech >/dev/null
-"$BIN" admin repo create sms-gateway >/dev/null
+"$BIN" admin repo create --description "Marketing site, dashboard and admin" storefront >/dev/null
+"$BIN" admin repo create notifier >/dev/null
 "$BIN" admin repo create --description "Shared Terraform modules for every environment" infrastructure-terraform-modules-shared >/dev/null
-TOKEN=$("$BIN" admin token create --write --repos demo,waiotech darius laptop | awk '/^Token:/ {print $2}')
-"$BIN" admin token create --days 90 --repos demo darius ci-readonly >/dev/null
+TOKEN=$("$BIN" admin token create --write --repos demo,storefront carol laptop | awk '/^Token:/ {print $2}')
+"$BIN" admin token create --days 90 --repos demo carol ci-readonly >/dev/null
 "$BIN" admin variable set NPM_CONFIG_REGISTRY https://registry.example.com/npm/ >/dev/null
 "$BIN" admin variable set GOPROXY https://goproxy.example.com,direct >/dev/null
 "$BIN" admin rule set --run --deploy demo branch main >/dev/null
-"$BIN" admin rule set --run --deploy waiotech branch main >/dev/null
+"$BIN" admin rule set --run --deploy storefront branch main >/dev/null
 "$BIN" admin rule set --run --deploy --push admins demo tag 'v*' >/dev/null
 "$BIN" admin rule set --run --force --delete demo branch 'feature/*' >/dev/null
 "$BIN" admin rule set --run demo branch broken >/dev/null
@@ -27,7 +27,7 @@ TOKEN=$("$BIN" admin token create --write --repos demo,waiotech darius laptop | 
 
 echo "=== push, run and deploy"
 git -C "$W" init -q -b main
-git -C "$W" config user.name "Darius Rahimi" && git -C "$W" config user.email darius@example.com
+git -C "$W" config user.name "Carol Hughes" && git -C "$W" config user.email carol@example.com
 cat > "$W/.gitman.yml" <<'EOF'
 image: alpine:3.20
 targets:
@@ -74,7 +74,7 @@ printf 'package main\n\nfunc main() {}\n' > "$W/cmd/api/main.go"
 } > "$W/internal/pay/charge.go"
 printf '# Architecture\n' > "$W/docs/architecture.md"
 git -C "$W" add -A && git -C "$W" commit -qm "Start the payments service"
-REMOTE="http://darius:$TOKEN@127.0.0.1:$PORT/demo.git"
+REMOTE="http://carol:$TOKEN@127.0.0.1:$PORT/demo.git"
 push() { git -C "$W" push -q "$@" >/dev/null 2>&1; }
 push "$REMOTE" main; settled demo 1
 git -C "$W" tag v1.4.0 && push "$REMOTE" v1.4.0; settled demo 2
@@ -91,29 +91,29 @@ git -C "$W" add -A && git -C "$W" commit -qm "Make refunds idempotent per key" &
 git -C "$W" checkout -q main
 W2="$RUN/work2"; mkdir -p "$W2"; git -C "$W2" init -q -b main
 git -C "$W2" config user.name "Mina Karimi" && git -C "$W2" config user.email mina@example.com
-cp "$W/.gitman.yml" "$W2/" && printf '# Waiotech\n' > "$W2/README.md"
+cp "$W/.gitman.yml" "$W2/" && printf '# Storefront\n' > "$W2/README.md"
 git -C "$W2" add -A && git -C "$W2" commit -qm "Import the site"
-git -C "$W2" push -q "http://darius:$TOKEN@127.0.0.1:$PORT/waiotech.git" main >/dev/null 2>&1; settled waiotech 1
+git -C "$W2" push -q "http://carol:$TOKEN@127.0.0.1:$PORT/storefront.git" main >/dev/null 2>&1; settled storefront 1
 
 echo "=== secrets"
 curl -s -c "$RUN/cookies" -H 'Sec-Fetch-Site: same-origin' \
-  --data-urlencode username=darius --data-urlencode "password=$PASSWORD" -o /dev/null "$BASE/login"
+  --data-urlencode username=carol --data-urlencode "password=$PASSWORD" -o /dev/null "$BASE/login"
 for key in DEPLOY_TOKEN SENTRY_DSN; do
   code=$(curl -s -b "$RUN/cookies" -H 'Sec-Fetch-Site: same-origin' --data-urlencode "key=$key" --data-urlencode "value=v-$key" \
     -o /dev/null -w '%{http_code}' "$BASE/demo/settings/secrets")
   [ "$code" = 303 ] || { echo "saving $key answered $code"; exit 1; }
 done
-# A worker lost mid-deploy: its failed run still owns sms-gateway's
+# A worker lost mid-deploy: its failed run still owns notifier's
 # production target, which the Workers page offers to release.
 psql -d "$DATABASE" -v ON_ERROR_STOP=1 -q <<'SQL'
 INSERT INTO workers (id, hostname, heartbeat_at, readiness_reason) VALUES ('0b5e3c1a-lost-worker', 'build-old', now() - interval '2 hours', 'Heartbeat is stale');
-UPDATE repos SET run_counter = 1 WHERE name = 'sms-gateway';
+UPDATE repos SET run_counter = 1 WHERE name = 'notifier';
 INSERT INTO runs (id, repo_id, number, commit_hash, ref_kind, ref_name, trigger, status, reason, target, worker_id, started_at, finished_at)
   SELECT 'held-run', id, 1, repeat('c', 40), 'branch', 'main', 'manual', 'failed', 'The worker running it stopped responding.', 'production',
-         '0b5e3c1a-lost-worker', now() - interval '2 hours', now() - interval '1 hour' FROM repos WHERE name = 'sms-gateway';
+         '0b5e3c1a-lost-worker', now() - interval '2 hours', now() - interval '1 hour' FROM repos WHERE name = 'notifier';
 INSERT INTO steps (id, run_id, index, name, status, type) VALUES ('held-step', 'held-run', 0, 'deploy', 'failed', 'deploy');
 INSERT INTO deployment_targets (repo_id, target, latest_run_number, owner_run_id, owner_step_id)
-  SELECT id, 'production', 1, 'held-run', 'held-step' FROM repos WHERE name = 'sms-gateway';
+  SELECT id, 'production', 1, 'held-run', 'held-step' FROM repos WHERE name = 'notifier';
 SQL
 echo "seeded"
 

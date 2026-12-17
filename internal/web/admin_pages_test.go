@@ -98,12 +98,12 @@ func TestSessionsPageListsAndRevokesAnotherPersonsSession(t *testing.T) {
 
 func TestAccountPageMarksAndRevokesItsOwnSessions(t *testing.T) {
 	database, b := setup(t)
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	other := newBrowser(t, b.server)
-	resp, body := login(other, "darius", "correct-horse-battery", "/")
+	resp, body := login(other, "carol", "correct-horse-battery", "/")
 	expect(t, resp, body, http.StatusSeeOther)
 
-	sessions, err := auth.NewService(database).ListSessions(context.Background(), mustPerson(t, database, "darius").ID)
+	sessions, err := auth.NewService(database).ListSessions(context.Background(), mustPerson(t, database, "carol").ID)
 	if err != nil || len(sessions) != 2 {
 		t.Fatalf("sessions = %+v, %v", sessions, err)
 	}
@@ -256,4 +256,22 @@ func TestWorkersPageReleasesADeploymentHeldByALostWorker(t *testing.T) {
 	if err := database.Pool.QueryRow(ctx, `SELECT p.username FROM events e JOIN people p ON p.id = e.person_id WHERE e.action = 'worker.released'`).Scan(&actor); err != nil || actor != "lead" {
 		t.Fatalf("release recorded as %q, %v", actor, err)
 	}
+}
+
+// An unfinished repository operation is named, with the repository it
+// works on, whether it creates or deletes it.
+func TestOperationsPageNamesRepositoryOperations(t *testing.T) {
+	database, admin := setup(t)
+	signIn(t, database, admin, "lead", true)
+	for _, q := range []string{
+		`INSERT INTO repos (id, name, default_branch) VALUES ('r1', 'example-app', 'main')`,
+		`INSERT INTO repository_operations (id, repo_id, kind, name, payload)
+		 VALUES ('op1', 'r1', 'delete', '', '{"Name": "example-app"}')`,
+	} {
+		if _, err := database.Pool.Exec(context.Background(), q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	resp, body := admin.do(http.MethodGet, "/operations", nil, nil)
+	expect(t, resp, body, http.StatusOK, "Delete repository", `<span title="r1">example-app</span>`)
 }

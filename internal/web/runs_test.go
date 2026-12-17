@@ -23,7 +23,7 @@ const runsPipeline = "image: alpine:3.20\nsteps:\n  - name: test\n    run: 'true
 func TestRunActions(t *testing.T) {
 	database, store, b := setupWithStore(t)
 	ctx := context.Background()
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	repo := seedFilesRepo(t, database, store, b)
 
 	barePath, err := store.Path(repo.ID)
@@ -39,25 +39,25 @@ func TestRunActions(t *testing.T) {
 	commit := runGit(t, work, "rev-parse", "HEAD")
 	syncRepoRefs(t, database, store, repo.ID)
 
-	resp, body := b.do(http.MethodPost, "/waiotech/runs", url.Values{"ref": {"refs/heads/main"}}, nil)
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/waiotech/runs/1" {
+	resp, body := b.do(http.MethodPost, "/storefront/runs", url.Values{"ref": {"refs/heads/main"}}, nil)
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/storefront/runs/1" {
 		t.Fatalf("run main: %d %q\n%s", resp.StatusCode, resp.Header.Get("Location"), body)
 	}
-	resp, body = b.do(http.MethodGet, "/waiotech/runs/1", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/runs/1", nil, nil)
 	expect(t, resp, body, http.StatusOK, "Started run #1.", "run #1", "queued", ">Cancel<", `data-live-events="/events?run=`)
 
-	resp, _ = b.do(http.MethodPost, "/waiotech/runs/1/cancel", url.Values{}, nil)
+	resp, _ = b.do(http.MethodPost, "/storefront/runs/1/cancel", url.Values{}, nil)
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("cancel: %d", resp.StatusCode)
 	}
-	resp, body = b.do(http.MethodGet, "/waiotech/runs/1", nil, nil)
-	expect(t, resp, body, http.StatusOK, "Cancelled by darius.", "Run again")
+	resp, body = b.do(http.MethodGet, "/storefront/runs/1", nil, nil)
+	expect(t, resp, body, http.StatusOK, "Cancelled by carol.", "Run again")
 	if strings.Contains(body, "data-live-events") {
 		t.Error("a finished run still streams updates")
 	}
 
-	resp, _ = b.do(http.MethodPost, "/waiotech/runs/1/again", url.Values{}, nil)
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/waiotech/runs/2" {
+	resp, _ = b.do(http.MethodPost, "/storefront/runs/1/again", url.Values{}, nil)
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/storefront/runs/2" {
 		t.Fatalf("run again: %d %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
 
@@ -77,19 +77,19 @@ func TestRunActions(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	resp, body = b.do(http.MethodPost, "/waiotech/runs/3/again", url.Values{}, nil)
+	resp, body = b.do(http.MethodPost, "/storefront/runs/3/again", url.Values{}, nil)
 	expect(t, resp, body, http.StatusForbidden, "may not push to branch main")
 	// Nor can they cancel it: stopping a protected ref's run, which may be
 	// shipping, takes the same permission as starting one.
-	resp, body = b.do(http.MethodPost, "/waiotech/runs/3/cancel", url.Values{}, nil)
+	resp, body = b.do(http.MethodPost, "/storefront/runs/3/cancel", url.Values{}, nil)
 	expect(t, resp, body, http.StatusForbidden, "may not push to branch main, so you may not cancel its runs")
 	if run, err := ci.NewService(database).Run(ctx, repo.ID, 3); err != nil || run.Status != ci.StatusQueued {
 		t.Fatalf("run #3 after a refused cancel = %+v, %v", run, err)
 	}
 
-	resp, body = b.do(http.MethodGet, "/waiotech/runs/99", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/runs/99", nil, nil)
 	expect(t, resp, body, http.StatusNotFound, "no run #99")
-	resp, _ = b.do(http.MethodGet, "/waiotech/runs/1/log?step=0", nil, nil)
+	resp, _ = b.do(http.MethodGet, "/storefront/runs/1/log?step=0", nil, nil)
 	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/plain") {
 		t.Fatalf("raw log: %d %q", resp.StatusCode, resp.Header.Get("Content-Type"))
 	}
@@ -112,7 +112,7 @@ func runningRun(t *testing.T, b *browser, database *postgres.DB, repo *reposvc.R
 	runGit(t, work, "commit", "--quiet", "-m", "Add pipeline")
 	runGit(t, work, "push", "--quiet", "origin", "main")
 	syncRepoRefs(t, database, store, repo.ID)
-	if resp, body := b.do(http.MethodPost, "/waiotech/runs", url.Values{"ref": {"refs/heads/main"}}, nil); resp.StatusCode != http.StatusSeeOther {
+	if resp, body := b.do(http.MethodPost, "/storefront/runs", url.Values{"ref": {"refs/heads/main"}}, nil); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("start a run: %d\n%s", resp.StatusCode, body)
 	}
 	if err := svc.RegisterWorker(ctx, "w1", "host"); err != nil {
@@ -134,7 +134,7 @@ func runningRun(t *testing.T, b *browser, database *postgres.DB, repo *reposvc.R
 // so a link to a line points at the same line the raw log has there.
 func TestRunPageNumbersTheEndOfALongLog(t *testing.T) {
 	database, store, b := setupWithStore(t)
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	repo := seedFilesRepo(t, database, store, b)
 	svc := ci.NewService(database)
 	claim, step := runningRun(t, b, database, repo, store, svc)
@@ -153,7 +153,7 @@ func TestRunPageNumbersTheEndOfALongLog(t *testing.T) {
 		}
 	}
 
-	resp, body := b.do(http.MethodGet, "/waiotech/runs/1?step=0", nil, nil)
+	resp, body := b.do(http.MethodGet, "/storefront/runs/1?step=0", nil, nil)
 	expect(t, resp, body, http.StatusOK, "Only the end of this output is shown.", fmt.Sprintf(`id="L%d"`, total))
 	first := regexp.MustCompile(`class="line" id="L(\d+)"><a href="#L\d+" tabindex="-1" aria-hidden="true">\d+</a>line (\d+) `).FindStringSubmatch(body)
 	if first == nil {
@@ -170,12 +170,12 @@ func TestRunPageNumbersTheEndOfALongLog(t *testing.T) {
 // has finished, nothing ticks.
 func TestRunPageTimersTickOnlyWhileRunning(t *testing.T) {
 	database, store, b := setupWithStore(t)
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	repo := seedFilesRepo(t, database, store, b)
 	svc := ci.NewService(database)
 	claim, step := runningRun(t, b, database, repo, store, svc)
 
-	resp, body := b.do(http.MethodGet, "/waiotech/runs/1?step=0", nil, nil)
+	resp, body := b.do(http.MethodGet, "/storefront/runs/1?step=0", nil, nil)
 	expect(t, resp, body, http.StatusOK, " so far")
 	if n := strings.Count(body, "data-elapsed="); n != 3 {
 		t.Fatalf("%d ticking timers on a running run's page, want 3: the run, and its running step in the list and above the output", n)
@@ -189,7 +189,7 @@ func TestRunPageTimersTickOnlyWhileRunning(t *testing.T) {
 	if err := svc.Finish(ctx, claim.RunID, ci.Outcome{Status: ci.StatusPassed}); err != nil {
 		t.Fatal(err)
 	}
-	resp, body = b.do(http.MethodGet, "/waiotech/runs/1?step=0", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront/runs/1?step=0", nil, nil)
 	expect(t, resp, body, http.StatusOK)
 	if strings.Contains(body, "data-elapsed=") || strings.Contains(body, " so far") {
 		t.Fatal("a finished run's page still has a ticking timer")
@@ -238,7 +238,7 @@ func TestLogLinesThatLookLikeFailuresAreMarked(t *testing.T) {
 // from a log rendered with the page.
 func TestEventStreamStripsTerminalEscapes(t *testing.T) {
 	database, store, b := setupWithStore(t)
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	repo := seedFilesRepo(t, database, store, b)
 	svc := ci.NewService(database)
 	claim, step := runningRun(t, b, database, repo, store, svc)
@@ -272,9 +272,9 @@ func TestEventStreamStripsTerminalEscapes(t *testing.T) {
 func TestRunsTableShowsCommitDurationWhoAndTarget(t *testing.T) {
 	database, store, b := setupWithStore(t)
 	ctx := context.Background()
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	repo := seedFilesRepo(t, database, store, b)
-	mina := mustPerson(t, database, "darius")
+	mina := mustPerson(t, database, "carol")
 
 	exec := func(q string, args ...any) {
 		t.Helper()
@@ -299,13 +299,13 @@ func TestRunsTableShowsCommitDurationWhoAndTarget(t *testing.T) {
 	exec(`INSERT INTO runs (id, repo_id, number, commit_hash, ref_kind, ref_name, trigger, triggered_by, status, reason, finished_at)
 	      VALUES ('r5', $1, 5, $2, 'branch', 'main', 'push', NULL, 'failed', 'There is no .gitman.yml.', now())`, repo.ID, commit('e'))
 
-	resp, body := b.do(http.MethodGet, "/waiotech/runs", nil, nil)
+	resp, body := b.do(http.MethodGet, "/storefront/runs", nil, nil)
 	expect(t, resp, body, http.StatusOK,
 		`<th scope="col">Commit</th>`, `<th scope="col">Started by</th>`, `<th scope="col">Took</th>`, `<th scope="col">Deployment</th>`)
 
 	// One row per run, by number, each read as the cells of its own row.
 	row := func(n int) string {
-		start := strings.Index(body, `href="/waiotech/runs/`+strconv.Itoa(n)+`"`)
+		start := strings.Index(body, `href="/storefront/runs/`+strconv.Itoa(n)+`"`)
 		if start < 0 {
 			t.Fatalf("no row for run #%d", n)
 		}
@@ -313,10 +313,10 @@ func TestRunsTableShowsCommitDurationWhoAndTarget(t *testing.T) {
 		return stripTags(body[start : start+end])
 	}
 	for n, wants := range map[int][]string{
-		1: {"#1", "aaaaaaa", "Pushed by darius", "3m 05s", "staging"},
-		2: {"#2", "bbbbbbb", "Started by darius", "1s", "—"},
+		1: {"#1", "aaaaaaa", "Pushed by carol", "3m 05s", "staging"},
+		2: {"#2", "bbbbbbb", "Started by carol", "1s", "—"},
 		3: {"#3", "ccccccc", "12s", "—"},
-		4: {"#4", "ddddddd", "Started by darius", "—"},
+		4: {"#4", "ddddddd", "Started by carol", "—"},
 		5: {"#5", "eeeeeee", "Pushed by someone", "—"},
 	} {
 		got := row(n)
@@ -330,14 +330,14 @@ func TestRunsTableShowsCommitDurationWhoAndTarget(t *testing.T) {
 	if strings.Contains(row(3), "staging") || strings.Contains(row(4), "staging") {
 		t.Error("a run that did not pass shows a target it shipped to")
 	}
-	if !strings.Contains(body, `href="/waiotech/commit/`+commit('a')+`"`) {
+	if !strings.Contains(body, `href="/storefront/commit/`+commit('a')+`"`) {
 		t.Error("a run's commit does not link to it")
 	}
 }
 
 func TestRunPageListsTheInstanceVariablesTheRunGot(t *testing.T) {
 	database, store, b := setupWithStore(t)
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	repo := seedFilesRepo(t, database, store, b)
 	svc := ci.NewService(database)
 	if err := svc.SetVariable(context.Background(), "MIRROR", "https://mirror.invalid", ""); err != nil {
@@ -347,7 +347,7 @@ func TestRunPageListsTheInstanceVariablesTheRunGot(t *testing.T) {
 	if err := svc.SetVariable(context.Background(), "LATER", "not this run's", ""); err != nil {
 		t.Fatal(err)
 	}
-	resp, body := b.do(http.MethodGet, "/waiotech/runs/1", nil, nil)
+	resp, body := b.do(http.MethodGet, "/storefront/runs/1", nil, nil)
 	expect(t, resp, body, http.StatusOK, "Instance variables", "MIRROR", "https://mirror.invalid")
 	if strings.Contains(body, "LATER") {
 		t.Fatal("the run page shows a variable set after the run was created")
@@ -356,9 +356,9 @@ func TestRunPageListsTheInstanceVariablesTheRunGot(t *testing.T) {
 
 func TestRunsTableShowsEachRunsCommitSubject(t *testing.T) {
 	database, store, b := setupWithStore(t)
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	repo := seedFilesRepo(t, database, store, b)
 	runningRun(t, b, database, repo, store, ci.NewService(database))
-	resp, body := b.do(http.MethodGet, "/waiotech/runs", nil, nil)
+	resp, body := b.do(http.MethodGet, "/storefront/runs", nil, nil)
 	expect(t, resp, body, http.StatusOK, `<span class="run-subject" title="Add pipeline">Add pipeline</span>`)
 }

@@ -25,8 +25,8 @@ func seed(t *testing.T, database *postgres.DB) (repoID, otherRepoID, personID st
 	}
 	repoID, otherRepoID = "r1", "r2"
 	personID = "p1"
-	exec(`INSERT INTO people (id, username, password_hash) VALUES ($1, 'darius', 'x')`, personID)
-	exec(`INSERT INTO repos (id, name) VALUES ($1, 'waiotech'), ($2, 'cerv')`, repoID, otherRepoID)
+	exec(`INSERT INTO people (id, username, password_hash) VALUES ($1, 'carol', 'x')`, personID)
+	exec(`INSERT INTO repos (id, name) VALUES ($1, 'storefront'), ($2, 'buildbase')`, repoID, otherRepoID)
 
 	base := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	exec(`INSERT INTO pushes (id, repo_id, person_id, created_at) VALUES ('push1', $1, $2, $3)`, repoID, personID, base.Add(1*time.Minute))
@@ -74,7 +74,7 @@ func TestRecentAcrossAllRepos(t *testing.T) {
 		}
 	}
 	// Most recent first: the push to the other repo, at base+6min.
-	if entries[0].Kind != KindPush || entries[0].RepoName != "cerv" {
+	if entries[0].Kind != KindPush || entries[0].RepoName != "buildbase" {
 		t.Fatalf("entries[0] = %+v", entries[0])
 	}
 	// The instance-wide "person added" event, at base+5min, comes next.
@@ -97,7 +97,7 @@ func TestRecentScopedToOneRepo(t *testing.T) {
 		t.Fatalf("got %d entries, want 4: %+v", len(entries), entries)
 	}
 	for _, e := range entries {
-		if e.RepoName != "" && e.RepoName != "waiotech" {
+		if e.RepoName != "" && e.RepoName != "storefront" {
 			t.Errorf("entry from another repo leaked into the scoped feed: %+v", e)
 		}
 	}
@@ -166,7 +166,7 @@ func TestPushEntryShape(t *testing.T) {
 	if !strings.HasPrefix(push.NewCommit, "aaaa") {
 		t.Errorf("push NewCommit = %q", push.NewCommit)
 	}
-	if push.Actor != "darius" {
+	if push.Actor != "carol" {
 		t.Errorf("push Actor = %q", push.Actor)
 	}
 }
@@ -310,7 +310,7 @@ func TestForRepoListsRefChangesAndEventsNewestFirst(t *testing.T) {
 	}
 	changes := map[string]RepoEntry{}
 	for _, e := range entries[:4] {
-		if e.Kind != KindPush || e.Actor != "darius" {
+		if e.Kind != KindPush || e.Actor != "carol" {
 			t.Fatalf("entry = %+v", e)
 		}
 		changes[e.RefName] = e
@@ -348,7 +348,7 @@ func TestFeedsShowAPushsRunAndDeploymentOnItsLine(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec(`INSERT INTO people (id, username, password_hash) VALUES ('p1', 'darius', 'x')`)
+	exec(`INSERT INTO people (id, username, password_hash) VALUES ('p1', 'carol', 'x')`)
 	exec(`INSERT INTO repos (id, name) VALUES ('r1', 'shop')`)
 	base := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	exec(`INSERT INTO pushes (id, repo_id, person_id, created_at) VALUES ('push1', 'r1', 'p1', $1)`, base)
@@ -478,7 +478,7 @@ func TestForRepoListsRefusedPushesWithTheirReasons(t *testing.T) {
 	}
 	// The refusal, then what seed gave the repository: an event, a
 	// deployment, a run and a push.
-	if len(entries) != 5 || entries[0].Kind != KindRefusal || entries[0].Actor != "darius" {
+	if len(entries) != 5 || entries[0].Kind != KindRefusal || entries[0].Actor != "carol" {
 		t.Fatalf("entries = %+v", entries)
 	}
 	got := entries[0].Refused
@@ -501,7 +501,7 @@ func TestForRepoGroupsABulkPush(t *testing.T) {
 		}
 	}
 	exec(`INSERT INTO repos (id, name) VALUES ('r1', 'demo')`)
-	exec(`INSERT INTO people (id, username, password_hash) VALUES ('p1', 'darius', 'x')`)
+	exec(`INSERT INTO people (id, username, password_hash) VALUES ('p1', 'carol', 'x')`)
 	base := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 
 	// Twelve tags created at once, three branches created at once (fewer
@@ -541,7 +541,7 @@ func TestForRepoGroupsABulkPush(t *testing.T) {
 			bulk = &entries[i]
 		}
 	}
-	if bulk == nil || bulk.Count != 12 || bulk.Change != Created || bulk.RefKind != git.KindTag || bulk.Actor != "darius" {
+	if bulk == nil || bulk.Count != 12 || bulk.Change != Created || bulk.RefKind != git.KindTag || bulk.Actor != "carol" {
 		t.Fatalf("the bulk line = %+v", bulk)
 	}
 	if strings.Join(bulk.Names, " ") != "v1.0.0-rc.12 v1.0.0-rc.11 v1.0.0-rc.10" {
@@ -586,7 +586,7 @@ func TestRefusedSinceListsRecentRefusalsOfTheGivenRepositories(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || got[0].RepoName != "waiotech" || got[0].Actor != "darius" || got[0].Ref != "refs/heads/main" || got[0].Reason != "first" {
+	if len(got) != 1 || got[0].RepoName != "storefront" || got[0].Actor != "carol" || got[0].Ref != "refs/heads/main" || got[0].Reason != "first" {
 		t.Fatalf("refused = %+v", got)
 	}
 	both, err := svc.RefusedSince(ctx, []string{repoID, otherRepoID}, now.Add(-7*24*time.Hour), 10)

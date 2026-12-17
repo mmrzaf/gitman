@@ -3,7 +3,40 @@
 What changed in each release, for the people who run Gitman. Newest first.
 Each release's section is also its GitHub release notes.
 
-## Unreleased
+## [1.3.1] - 2026-12-17
+
+Gitman 1.3.1 makes the Workers page tell the truth about a host: which images
+runs can still need, how much build cache it holds and whether it is trimmed,
+and the host's real name. Operations, lost runs and the terminal commands read
+more plainly.
+
+### Changed
+
+- Required images are those of queued and running runs, of the head of every
+  branch a ref rule matches, of the most recently pushed tags a ref rule
+  matches in each repository, and of the run behind each target's live
+  deployment. Older tags no longer count, so the base images of past releases
+  stop showing as missing on the Workers page, and the prune plan may remove
+  built images only they needed.
+- The Branches and Tags tables call their run column "Run at head": it shows
+  the run of the ref's current commit, not the ref's latest run.
+
+### Fixed
+
+- `gitman --help` prints the list of commands and succeeds, instead of
+  calling `--help` an unknown command.
+- `gitman wait` prints a run's address once, when it starts following it,
+  and its outcome once, at the end. A run that had already finished printed
+  both twice.
+- The Workers page's build cache tile counts every host and says whether its
+  cache is trimmed. It showed 0 B and "trimmed automatically" for a host whose
+  trimming was off.
+- A Docker host is named as Docker names it. A worker running in a container
+  showed the container's ID as the host's name.
+- The Workers and Operations pages name operations ("Prune images", "Trim
+  build cache") and hosts, instead of showing internal kinds and IDs.
+- A run whose worker was stopped before it finished says so. It was reported
+  as if the worker had stopped responding.
 
 ## [1.3.0] - 2026-12-17
 
@@ -746,7 +779,7 @@ people, repositories and rules, and push repositories again.
 
 ### Changed
 
-- CI builds use Liara's Debian and Go mirrors.
+- CI builds use regional Debian and Go mirrors.
 - GitHub Actions use Go 1.27.
 
 ## [1.0.0-beta.18] - 2026-09-10

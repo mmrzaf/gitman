@@ -6,11 +6,11 @@ import (
 )
 
 func TestParseSignature(t *testing.T) {
-	sig, err := parseSignature("Darius <darius@example.com> 1700000000 -0500")
+	sig, err := parseSignature("Carol <carol@example.com> 1700000000 -0500")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sig.Name != "Darius" || sig.Email != "darius@example.com" || sig.When.Unix() != 1700000000 {
+	if sig.Name != "Carol" || sig.Email != "carol@example.com" || sig.When.Unix() != 1700000000 {
 		t.Errorf("parseSignature = %+v", sig)
 	}
 	if _, offset := sig.When.Zone(); offset != -5*3600 {

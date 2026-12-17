@@ -15,9 +15,9 @@ import (
 func TestHomeListsRepositoriesAndWhatIsDeployed(t *testing.T) {
 	database, store, b := setupWithStore(t)
 	ctx := context.Background()
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	repo := seedFilesRepo(t, database, store, b)
-	person := mustPerson(t, database, "darius")
+	person := mustPerson(t, database, "carol")
 	head := mustResolve(t, mustOpen(t, store, repo), "main")
 	old := mustResolve(t, mustOpen(t, store, repo), "v1.0.0")
 	if resp, body := b.do(http.MethodPost, "/repos", url.Values{"name": {"fresh"}, "description": {"Nothing in it"}}, nil); resp.StatusCode != http.StatusSeeOther {
@@ -51,11 +51,11 @@ func TestHomeListsRepositoriesAndWhatIsDeployed(t *testing.T) {
 	expect(t, resp, body, http.StatusOK, `<th scope="col">Last run</th>`, "passed", "<span>#2</span>", `id="deployments-title"`,
 		`<th scope="col">Comparison</th>`)
 	// The repository's row: its latest commit, which leads to it, and its run.
-	row := body[strings.Index(body, `href="/waiotech">waiotech</a>`):]
+	row := body[strings.Index(body, `href="/storefront">storefront</a>`):]
 	row = row[:strings.Index(row, "</tr>")]
-	for _, want := range []string{"Update README", `href="/waiotech/commit/` + head + `"`, `class="person">Test<`, "<span>#2</span>", "tag v1.0.0"} {
+	for _, want := range []string{"Update README", `href="/storefront/commit/` + head + `"`, `class="person">Test<`, "<span>#2</span>", "tag v1.0.0"} {
 		if !strings.Contains(row, want) {
-			t.Errorf("waiotech's row lacks %q:\n%s", want, row)
+			t.Errorf("storefront's row lacks %q:\n%s", want, row)
 		}
 	}
 	// The tag deployment is up to date with its release tag, and staging
@@ -78,9 +78,9 @@ func TestHomeListsRepositoriesAndWhatIsDeployed(t *testing.T) {
 func TestHomeNeedsAttention(t *testing.T) {
 	database, store, b := setupWithStore(t)
 	ctx := context.Background()
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	repo := seedFilesRepo(t, database, store, b)
-	person := mustPerson(t, database, "darius")
+	person := mustPerson(t, database, "carol")
 	head := mustResolve(t, mustOpen(t, store, repo), "main")
 	old := mustResolve(t, mustOpen(t, store, repo), "v1.0.0")
 
@@ -110,11 +110,11 @@ func TestHomeNeedsAttention(t *testing.T) {
 	resp, body = b.do(http.MethodGet, "/", nil, nil)
 	expect(t, resp, body, http.StatusOK, "Needs attention", "is-alert",
 		// A failed tag run is newer than the successful default-branch run.
-		`href="/waiotech/runs/3">waiotech: run #3 of tag v1.0.0 failed.`, `data-attention-key="run:r3"`, `data-attention-dismiss`,
+		`href="/storefront/runs/3">storefront: run #3 of tag v1.0.0 failed.`, `data-attention-key="run:r3"`, `data-attention-dismiss`,
 		// Production lags the default branch, and links to what it lacks.
-		`waiotech: production is 1 commit behind branch main.`, `href="/waiotech/commits?base=`+old+`&amp;ref=main"`,
+		`storefront: production is 1 commit behind branch main.`, `href="/storefront/commits?base=`+old+`&amp;ref=main"`,
 		// A refusal of the last week, with its reason and a way to the rest.
-		`href="/waiotech/activity">waiotech: darius&#39;s push was refused: this rewrites history.`)
+		`href="/storefront/activity">storefront: carol&#39;s push was refused: this rewrites history.`)
 	if strings.Contains(body, "a month ago") {
 		t.Error("a refusal from a month ago still wants attention")
 	}
@@ -132,7 +132,7 @@ func TestHomeNeedsAttention(t *testing.T) {
 func TestHomeSortsByRecentActivityAndShowsTagRun(t *testing.T) {
 	database, b := setup(t)
 	ctx := context.Background()
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	for _, q := range []string{
 		`INSERT INTO repos (id,name,created_at) VALUES ('alpha','alpha',now()-interval '10 days'), ('zeta','zeta',now()-interval '10 days')`,
 		`INSERT INTO runs (id,repo_id,number,commit_hash,ref_kind,ref_name,trigger,status,queued_at,started_at,finished_at)
@@ -152,22 +152,22 @@ func TestHomeSortsByRecentActivityAndShowsTagRun(t *testing.T) {
 func TestOverviewHasBranchesTagsAndTheRunStrip(t *testing.T) {
 	database, store, b := setupWithStore(t)
 	ctx := context.Background()
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	repo := seedFilesRepo(t, database, store, b)
-	person := mustPerson(t, database, "darius")
+	person := mustPerson(t, database, "carol")
 	head := mustResolve(t, mustOpen(t, store, repo), "main")
 
 	// No runs yet: the strip is there and says so. The Overview is what is
 	// deployed, branches and tags, with nothing about the latest commits, and
 	// no buttons for the files or the download in Clone.
-	resp, body := b.do(http.MethodGet, "/waiotech", nil, nil)
+	resp, body := b.do(http.MethodGet, "/storefront", nil, nil)
 	expect(t, resp, body, http.StatusOK, `id="targets-title"`, `id="branches-title"`, `id="tags-title"`, `id="strip-title"`, "No runs yet")
-	for _, absent := range []string{`id="latest-title"`, "Latest on", "Browse files", `href="/waiotech/archive/main.tar.gz"`} {
+	for _, absent := range []string{`id="latest-title"`, "Latest on", "Browse files", `href="/storefront/archive/main.tar.gz"`} {
 		if strings.Contains(body, absent) {
 			t.Errorf("the Overview has %s", absent)
 		}
 	}
-	for _, link := range []string{`class="repobar-link" href="/waiotech@main"`, `>Files</a>`} {
+	for _, link := range []string{`class="repobar-link" href="/storefront@main"`, `>Files</a>`} {
 		if !strings.Contains(body, link) {
 			t.Errorf("the repo bar lacks Files (%s)", link)
 		}
@@ -184,7 +184,7 @@ func TestOverviewHasBranchesTagsAndTheRunStrip(t *testing.T) {
 		insert(`INSERT INTO runs (id, repo_id, number, commit_hash, ref_kind, ref_name, trigger, triggered_by, status, worker_id, started_at, finished_at)
 		        VALUES ($1, $2, $3, $4, 'branch', 'main', 'push', $5, $6, 'w1', now(), now())`, "s"+status+string(rune('a'+i)), repo.ID, i+1, head, person.ID, status)
 	}
-	resp, body = b.do(http.MethodGet, "/waiotech", nil, nil)
+	resp, body = b.do(http.MethodGet, "/storefront", nil, nil)
 	expect(t, resp, body, http.StatusOK, `id="strip-title"`, `data-live-region="strip"`, `title="Run #4 cancelled"`, `title="Run #1 passed"`)
 	// Oldest first, so a streak reads left to right.
 	if strings.Index(body, `title="Run #1 passed"`) > strings.Index(body, `title="Run #4 cancelled"`) {
@@ -194,12 +194,12 @@ func TestOverviewHasBranchesTagsAndTheRunStrip(t *testing.T) {
 
 func TestCommitsSwapInPlaceAndLinkToTheFiles(t *testing.T) {
 	database, store, b := setupWithStore(t)
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	seedFilesRepo(t, database, store, b)
 
-	resp, body := b.do(http.MethodGet, "/waiotech/commits", nil, nil)
-	expect(t, resp, body, http.StatusOK, `data-swap-region`, `<form class="toolbar commit-picker" method="get" action="/waiotech/commits" data-swap>`,
-		`href="/waiotech@main" data-command="Browse the files of main"`)
+	resp, body := b.do(http.MethodGet, "/storefront/commits", nil, nil)
+	expect(t, resp, body, http.StatusOK, `data-swap-region`, `<form class="toolbar commit-picker" method="get" action="/storefront/commits" data-swap>`,
+		`href="/storefront@main" data-command="Browse the files of main"`)
 	// A log does not refresh itself: nothing moves under the person reading it.
 	for _, live := range []string{"data-live-events", "data-live-status"} {
 		if strings.Contains(body, live) {
@@ -207,13 +207,13 @@ func TestCommitsSwapInPlaceAndLinkToTheFiles(t *testing.T) {
 		}
 	}
 	// The Files page has its own selected navigation item.
-	resp, body = b.do(http.MethodGet, "/waiotech@main", nil, nil)
-	expect(t, resp, body, http.StatusOK, `class="repobar-link" href="/waiotech@main" aria-current="page"`)
+	resp, body = b.do(http.MethodGet, "/storefront@main", nil, nil)
+	expect(t, resp, body, http.StatusOK, `class="repobar-link" href="/storefront@main" aria-current="page"`)
 }
 
 func TestHomeOperationalPanelsIncludeRepositoriesOutsideListPage(t *testing.T) {
 	db, b := setup(t)
-	signIn(t, db, b, "darius", false)
+	signIn(t, db, b, "carol", false)
 	ctx := t.Context()
 	for i := 0; i < 26; i++ {
 		name := fmt.Sprintf("project-%02d", i)

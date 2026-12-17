@@ -66,7 +66,7 @@ func (w *Worker) publishInventory(ctx context.Context, force bool) {
 	if !force && !w.lastInventory.IsZero() && now.Sub(w.lastInventory) < inventoryMinGap {
 		return
 	}
-	engine, err := w.docker.EngineID(ctx)
+	engine, err := w.docker.Engine(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
 			w.log.Warn("could not identify the Docker host; image inventory not published", "error", err)
@@ -82,7 +82,7 @@ func (w *Worker) publishInventory(ctx context.Context, force bool) {
 	}
 	policy := ci.ImageCachePolicy{KeepGiB: w.cfg.ImageCache.KeepGiB, OlderThanHours: w.cfg.ImageCache.OlderThanHours()}
 	if err := w.ci.PublishInventory(ctx, ci.HostInventory{
-		EngineID: engine, WorkerID: w.id, Hostname: w.cfg.Hostname,
+		EngineID: engine.ID, WorkerID: w.id, Hostname: engine.Name,
 		Images: images, CacheSize: cacheSize, CacheReclaimable: cacheReclaimable,
 		Cache: policy, CacheDisabled: w.cfg.ImageCache.Disabled, Automation: w.cfg.ImageAutomation,
 	}); err != nil {
@@ -110,14 +110,14 @@ func (w *Worker) runImageOperations(ctx context.Context) {
 		return
 	}
 	defer release()
-	engine, err := w.docker.EngineID(ctx)
+	engine, err := w.docker.Engine(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
 			w.log.Warn("could not identify the Docker host; image operations not claimed", "error", err)
 		}
 		return
 	}
-	operation, err := w.ci.ClaimImageOperation(ctx, engine, w.id)
+	operation, err := w.ci.ClaimImageOperation(ctx, engine.ID, w.id)
 	if err != nil {
 		if ctx.Err() == nil {
 			w.log.Warn("could not claim an image operation", "error", err)
@@ -363,7 +363,7 @@ func (w *Worker) enforceCache(ctx context.Context, trigger string) {
 		return
 	}
 	defer release()
-	engine, err := w.docker.EngineID(ctx)
+	engine, err := w.docker.Engine(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
 			w.log.Warn("could not identify the Docker host; build cache not enforced", "error", err)
@@ -388,7 +388,7 @@ func (w *Worker) enforceCache(ctx context.Context, trigger string) {
 		success = false
 		w.log.Warn("build cache enforcement failed", "trigger", trigger, "error", err)
 	}
-	previous, recordErr := w.ci.RecordCachePrune(context.WithoutCancel(ctx), engine, reclaimed, cacheError, success)
+	previous, recordErr := w.ci.RecordCachePrune(context.WithoutCancel(ctx), engine.ID, reclaimed, cacheError, success)
 	if recordErr != nil {
 		w.log.Warn("could not record build cache enforcement", "error", recordErr)
 	}
@@ -397,7 +397,7 @@ func (w *Worker) enforceCache(ctx context.Context, trigger string) {
 		return
 	}
 	detail := fmt.Sprintf("automation on %s (%s): cache policy %d GiB, %d hours; reclaimed %d bytes",
-		w.cfg.Hostname, engine, policy.KeepGiB, policy.OlderThanHours, reclaimed)
+		engine.Name, engine.ID, policy.KeepGiB, policy.OlderThanHours, reclaimed)
 	action := activity.ImageCachePruned
 	if cacheError != "" || floor != nil {
 		action = activity.ImageCachePruneFailed
@@ -461,7 +461,7 @@ func (w *Worker) autoPruneBuilt(ctx context.Context, trigger string) {
 		return
 	}
 	defer release()
-	engine, err := w.docker.EngineID(ctx)
+	engine, err := w.docker.Engine(ctx)
 	if err != nil {
 		return
 	}
@@ -501,7 +501,7 @@ func (w *Worker) autoPruneBuilt(ctx context.Context, trigger string) {
 		}
 	}
 	detail := fmt.Sprintf("automation on %s (%s): %s; removed %d image(s), failed %d, reclaimed %d bytes",
-		w.cfg.Hostname, engine, trigger, removed, failed, result.ReclaimedBytes)
+		engine.Name, engine.ID, trigger, removed, failed, result.ReclaimedBytes)
 	action := activity.ImagesPruned
 	if failed > 0 {
 		action = activity.ImagesPruneFailed

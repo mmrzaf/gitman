@@ -309,7 +309,7 @@ func (t *terminal) watch(ctx context.Context, s *server, runs []web.Run, asJSON 
 		w := &watched{run: r}
 		byID[r.ID] = w
 		order = append(order, w)
-		fmt.Fprintf(progress, "Run #%d of %s %s at %s (%s): %s\n", r.Number, r.RefKind, r.RefName, short(r.Commit), r.Status, r.URL)
+		fmt.Fprintf(progress, "Run #%d of %s %s at %s: %s\n", r.Number, r.RefKind, r.RefName, short(r.Commit), r.URL)
 	}
 
 	refresh := func(w *watched) error {
@@ -389,7 +389,7 @@ func (t *terminal) watch(ctx context.Context, s *server, runs []web.Run, asJSON 
 	for _, w := range order {
 		r := w.run
 		final = append(final, r)
-		fmt.Fprintf(progress, "Run #%d %s%s: %s\n", r.Number, r.Status, took(r.StartedAt, r.FinishedAt), r.URL)
+		fmt.Fprintf(progress, "Run #%d %s%s\n", r.Number, r.Status, took(r.StartedAt, r.FinishedAt))
 		if r.Reason != "" && r.Status != "passed" {
 			fmt.Fprintf(progress, "  %s\n", r.Reason)
 		}

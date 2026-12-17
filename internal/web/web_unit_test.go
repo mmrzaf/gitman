@@ -27,7 +27,7 @@ import (
 
 func TestActorLabelDistinguishesAutomationFromTheCLI(t *testing.T) {
 	cases := []struct{ action, actor, detail, want string }{
-		{activity.ImageCachePruned, "darius", "on host: cache policy", "darius"},
+		{activity.ImageCachePruned, "carol", "on host: cache policy", "carol"},
 		{activity.ImageCachePruned, "", "automation on host (fake): cache policy", "Gitman automation"},
 		{activity.ImageCachePruned, "", "on host: cache policy", "the command line"},
 		{activity.WorkerReleased, "", "host (w1), 2 run(s)", "the command line"},
@@ -44,7 +44,7 @@ func TestSafeNext(t *testing.T) {
 	cases := map[string]string{
 		"":                      "/",
 		"/":                     "/",
-		"/waiotech/runs?x=1":    "/waiotech/runs?x=1",
+		"/storefront/runs?x=1":  "/storefront/runs?x=1",
 		"//evil.example":        "/",
 		"/\\evil.example":       "/",
 		"https://evil.example/": "/",
@@ -111,22 +111,22 @@ func TestLoginLimiter(t *testing.T) {
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	l := newLoginLimiter(func() time.Time { return now })
 	for i := 0; i < loginUsernameLimit; i++ {
-		if attempt, _ := l.allow("Darius ", "1.1.1.1"); attempt == nil {
+		if attempt, _ := l.allow("Carol ", "1.1.1.1"); attempt == nil {
 			t.Fatalf("attempt %d refused too early", i+1)
 		}
 	}
-	attempt, wait := l.allow("darius", "1.1.1.1")
+	attempt, wait := l.allow("carol", "1.1.1.1")
 	if attempt != nil || wait != loginWindow {
 		t.Fatalf("after %d failures: allow=%v wait=%v", loginUsernameLimit, attempt != nil, wait)
 	}
-	if attempt, _ := l.allow("darius", "2.2.2.2"); attempt == nil {
+	if attempt, _ := l.allow("carol", "2.2.2.2"); attempt == nil {
 		t.Error("another address should not be limited by these failures")
 	}
 	if attempt, _ := l.allow("sara", "1.1.1.1"); attempt == nil {
 		t.Error("another username from the same address is below the address limit")
 	}
 	now = now.Add(loginWindow)
-	if attempt, _ := l.allow("darius", "1.1.1.1"); attempt == nil {
+	if attempt, _ := l.allow("carol", "1.1.1.1"); attempt == nil {
 		t.Error("expected the window to reset")
 	}
 }
@@ -160,14 +160,14 @@ func TestLoginLimiterIPv6UsesSlash64(t *testing.T) {
 	l := newLoginLimiter(func() time.Time { return now })
 	for i := 0; i < loginUsernameLimit; i++ {
 		addr := fmt.Sprintf("2001:db8:1:2::%x", i+1)
-		if attempt, _ := l.allow("darius", addr); attempt == nil {
+		if attempt, _ := l.allow("carol", addr); attempt == nil {
 			t.Fatalf("attempt %d refused too early", i+1)
 		}
 	}
-	if attempt, _ := l.allow("darius", "2001:db8:1:2::ffff"); attempt != nil {
+	if attempt, _ := l.allow("carol", "2001:db8:1:2::ffff"); attempt != nil {
 		t.Error("rotating inside the same /64 reset the username budget")
 	}
-	if attempt, _ := l.allow("darius", "2001:db8:1:3::1"); attempt == nil {
+	if attempt, _ := l.allow("carol", "2001:db8:1:3::1"); attempt == nil {
 		t.Error("a different /64 should not be limited by the first")
 	}
 }
@@ -219,9 +219,9 @@ func TestAgo(t *testing.T) {
 }
 
 func TestNewFieldNeverEchoesPasswords(t *testing.T) {
-	f := newForm(url.Values{"username": {"darius"}, "password": {"secret"}})
+	f := newForm(url.Values{"username": {"carol"}, "password": {"secret"}})
 	f.Fail("password", "Wrong.")
-	if got := newField(f, "username", "Username", "text", "required", "autocomplete:username"); got.Value != "darius" || !got.Required || got.Autocomplete != "username" {
+	if got := newField(f, "username", "Username", "text", "required", "autocomplete:username"); got.Value != "carol" || !got.Required || got.Autocomplete != "username" {
 		t.Errorf("username field = %+v", got)
 	}
 	if got := newField(f, "password", "Password", "password"); got.Value != "" || got.Error != "Wrong." {
@@ -319,7 +319,7 @@ func TestPartialsRead(t *testing.T) {
 	}
 
 	out := render("feed", map[string]any{"ShowRepo": false, "Entries": []activity.Entry{
-		{Kind: activity.KindPush, RepoName: "w", Actor: "darius", UpdateCount: 3, At: time.Now()},
+		{Kind: activity.KindPush, RepoName: "w", Actor: "carol", UpdateCount: 3, At: time.Now()},
 	}})
 	if !strings.Contains(out, "3 refs pushed by <span") {
 		t.Errorf("a push of several refs reads:\n%s", out)
@@ -332,7 +332,7 @@ func TestPartialsRead(t *testing.T) {
 		t.Errorf("a file whose patch was left out reads:\n%s", out)
 	}
 
-	out = render("content", pageData{Person: &auth.Person{Username: "darius"}, Data: homePage{
+	out = render("content", pageData{Person: &auth.Person{Username: "carol"}, Data: homePage{
 		CreateForm: newForm(nil),
 		Repos:      []homeRepo{{Name: "w", Running: []ci.Summary{{RepoName: "w", Number: 7, RefKind: git.KindBranch, RefName: "develop", Status: ci.StatusQueued, QueuedAt: time.Now()}}}},
 	}})

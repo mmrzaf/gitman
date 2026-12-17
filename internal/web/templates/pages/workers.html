@@ -28,8 +28,8 @@
   </li>
   <li class="tile">
     <span class="tile-label">Build cache</span>
-    <span class="tile-value">{{if $d.CacheCap}}{{bytes $d.CacheUsed}}<span class="tile-of"> of {{bytes $d.CacheCap}}</span>{{else}}{{bytes $d.CacheUsed}}{{end}}</span>
-    <span class="tile-note">Rebuildable; trimmed automatically</span>
+    <span class="tile-value">{{bytes $d.CacheUsed}}{{if and $d.CacheCap (eq $d.CacheTrimmed $d.CacheHosts)}}<span class="tile-of"> of {{bytes $d.CacheCap}}</span>{{end}}</span>
+    <span class="tile-note">{{if eq $d.CacheHosts 0}}No inventory yet{{else if eq $d.CacheTrimmed $d.CacheHosts}}Rebuildable; trimmed automatically{{else if eq $d.CacheTrimmed 0}}Automatic trimming is off{{else}}Trimmed automatically on {{$d.CacheTrimmed}} of {{$d.CacheHosts}} hosts{{end}}</span>
   </li>
 </ul>
 
@@ -175,7 +175,7 @@
 {{- if $d.Ops}}
 <section class="panel" aria-labelledby="ops-title">
   <header class="panel-header"><h2 class="panel-title" id="ops-title">{{template "icon" "history"}}Recent image operations</h2><span class="panel-actions"><a class="btn btn-sm" href="/operations">All operations</a></span></header>
-  <ul class="rows">{{range $d.Ops}}<li class="row"><span class="row-main">{{if .Pending}}<span class="status is-queued">{{template "icon" "queued"}}pending</span>{{else if .Failed}}<span class="status is-failed">{{template "icon" "cancelled"}}errors</span>{{else}}<span class="status is-passed">{{template "icon" "passed"}}done</span>{{end}}<span class="row-text">{{.Kind}}{{if .Actor}} <span class="muted">by {{.Actor}}</span>{{end}}{{if .ReclaimedBytes}} <span class="muted">· {{bytes .ReclaimedBytes}} freed</span>{{end}}</span></span><span class="row-meta muted">{{template "time" .CreatedAt}}</span></li>{{end}}</ul>
+  <ul class="rows">{{range $d.Ops}}<li class="row"><span class="row-main">{{if .Pending}}<span class="status is-queued">{{template "icon" "queued"}}pending</span>{{else if .Failed}}<span class="status is-failed">{{template "icon" "cancelled"}}errors</span>{{else}}<span class="status is-passed">{{template "icon" "passed"}}done</span>{{end}}<span class="row-text">{{operation .Kind}}{{if .Actor}} <span class="muted">by {{.Actor}}</span>{{end}}{{if .ReclaimedBytes}} <span class="muted">· {{bytes .ReclaimedBytes}} freed</span>{{end}}</span></span><span class="row-meta muted">{{template "time" .CreatedAt}}</span></li>{{end}}</ul>
 </section>
 {{- end}}
 </div>

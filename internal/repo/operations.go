@@ -19,9 +19,13 @@ import (
 // without re-authorizing or scheduling a different execution on replay.
 type Operation struct {
 	ID, RepoID, Kind, Name, ActorID string
-	Payload                         json.RawMessage
-	CreatedAt                       time.Time
-	Error                           string
+	// Repository names the repository the operation works on, for people:
+	// its current name, or the name a create reserved before it exists.
+	// Only PendingOperations fills it.
+	Repository string
+	Payload    json.RawMessage
+	CreatedAt  time.Time
+	Error      string
 }
 
 type repositoryIntent struct{ Name, Description, Branch string }
@@ -189,7 +193,14 @@ func (s *Service) AbandonOperation(ctx context.Context, opID, actorID, reason st
 }
 
 func (s *Service) PendingOperations(ctx context.Context) ([]Operation, error) {
-	rows, err := s.db.Q.Query(ctx, `SELECT id,repo_id,kind,name,COALESCE(actor_id,''),payload,created_at,error FROM repository_operations WHERE completed_at IS NULL AND repo_id IS NOT NULL ORDER BY created_at,id`)
+	rows, err := s.db.Q.Query(ctx, `
+		SELECT o.id, o.repo_id, o.kind, o.name, COALESCE(o.actor_id, ''), o.payload, o.created_at, o.error,
+		       COALESCE(r.name, o.name)
+		FROM repository_operations o
+		LEFT JOIN repos r ON r.id = o.repo_id
+		WHERE o.completed_at IS NULL AND o.repo_id IS NOT NULL
+		ORDER BY o.created_at, o.id
+	`)
 	if err != nil {
 		return nil, err
 	}
@@ -197,7 +208,7 @@ func (s *Service) PendingOperations(ctx context.Context) ([]Operation, error) {
 	var result []Operation
 	for rows.Next() {
 		var op Operation
-		if err := rows.Scan(&op.ID, &op.RepoID, &op.Kind, &op.Name, &op.ActorID, &op.Payload, &op.CreatedAt, &op.Error); err != nil {
+		if err := rows.Scan(&op.ID, &op.RepoID, &op.Kind, &op.Name, &op.ActorID, &op.Payload, &op.CreatedAt, &op.Error, &op.Repository); err != nil {
 			return nil, err
 		}
 		result = append(result, op)

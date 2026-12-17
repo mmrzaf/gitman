@@ -55,7 +55,7 @@ var reservedRepositories = map[string]bool{
 var nameCharsPattern = regexp.MustCompile(`^[a-zA-Z0-9]$|^[a-zA-Z0-9][a-zA-Z0-9_-]*[a-zA-Z0-9]$`)
 
 // ValidateRepository validates a repository name: the single path segment
-// Gitman serves it at (e.g. "waiotech" in /waiotech).
+// Gitman serves it at (e.g. "storefront" in /storefront).
 func ValidateRepository(name string) error {
 	if utf8.RuneCountInString(name) < 1 || utf8.RuneCountInString(name) > 100 {
 		return apperr.New(apperr.KindInvalid, "repository name must be between 1 and 100 characters")

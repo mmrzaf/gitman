@@ -33,11 +33,11 @@ func TestOwnVersion(t *testing.T) {
 func TestADeploymentShowsItsVersionOnlyWhenItIsNotTheCommit(t *testing.T) {
 	database, store, b := setupWithStore(t)
 	ctx := context.Background()
-	signIn(t, database, b, "darius", false)
+	signIn(t, database, b, "carol", false)
 	repo := seedFilesRepo(t, database, store, b)
 	gitRepo := mustOpen(t, store, repo)
 	main, tagged := mustResolve(t, gitRepo, "main"), mustResolve(t, gitRepo, "v1.0.0")
-	person := mustPerson(t, database, "darius")
+	person := mustPerson(t, database, "carol")
 
 	exec := func(q string, args ...any) {
 		t.Helper()
@@ -55,18 +55,18 @@ func TestADeploymentShowsItsVersionOnlyWhenItIsNotTheCommit(t *testing.T) {
 	             ('d2', $1, 'production', 'v1.0.0', $4, 'r2', $5, 'tag', 'v1.0.0')`,
 		repo.ID, main[:12], main, tagged, person.ID)
 
-	resp, body := b.do(http.MethodGet, "/waiotech", nil, nil)
+	resp, body := b.do(http.MethodGet, "/storefront", nil, nil)
 	expect(t, resp, body, http.StatusOK,
 		// The tag's version is shown as itself, beside its commit, in the list of
 		// what is deployed, in its row and in the feed.
-		`<td data-label="Deployment commit" class="cell-shrink"><div class="table-cell"><span class="version">v1.0.0</span> <a class="hash" href="/waiotech/commit/`+tagged+`"`,
+		`<td data-label="Deployment commit" class="cell-shrink"><div class="table-cell"><span class="version">v1.0.0</span> <a class="hash" href="/storefront/commit/`+tagged+`"`,
 		// The branch's leads with nothing but its commit, which says all there is to say.
-		`<td data-label="Deployment commit" class="cell-shrink"><div class="table-cell"><a class="hash" href="/waiotech/commit/`+main+`"`,
+		`<td data-label="Deployment commit" class="cell-shrink"><div class="table-cell"><a class="hash" href="/storefront/commit/`+main+`"`,
 		`<span class="version">v1.0.0</span> <span class="muted">→</span> production`,
 		`deployed <span class="version">v1.0.0</span> to <strong>production</strong>`,
 		// The branch's is its commit, which is shown as a commit.
 		`<td data-label="Last deployed" class="cell-shrink"><div class="table-cell">staging</div></td>`,
-		`deployed <a class="hash" href="/waiotech/commit/`+main+`" title="`+main+`">`+main[:7]+`</a> to <strong>staging</strong>`)
+		`deployed <a class="hash" href="/storefront/commit/`+main+`" title="`+main+`">`+main[:7]+`</a> to <strong>staging</strong>`)
 	if strings.Contains(body, `class="version">`+main[:12]) {
 		t.Error("the Overview shows a branch deploy's commit as its version")
 	}
@@ -80,5 +80,5 @@ func TestADeploymentShowsItsVersionOnlyWhenItIsNotTheCommit(t *testing.T) {
 	if strings.Contains(body, `class="version">`+main[:12]) {
 		t.Error("Home shows a branch deploy's commit as its version")
 	}
-	expect(t, resp, body, http.StatusOK, `deployed <a class="hash" href="/waiotech/commit/`+main+`"`)
+	expect(t, resp, body, http.StatusOK, `deployed <a class="hash" href="/storefront/commit/`+main+`"`)
 }

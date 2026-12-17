@@ -206,7 +206,7 @@ func Classify(images []InventoryImage, facts *ImageFacts) []ClassifiedImage {
 
 		// A deployment version protects the tag it names. Try both the
 		// version as recorded and the same version with the v prefix
-		// toggled: pipelines commonly tag raedar:1.0.2 for a v1.0.2 tag.
+		// toggled: pipelines commonly tag example-app:1.0.2 for a v1.0.2 tag.
 		// If no live tag names any version, the live image cannot be
 		// identified; protect the newest tag by last-tag time rather than
 		// risk removing what is still deployed.
@@ -517,8 +517,11 @@ type ImageOperationResult struct {
 
 // ImageOperation is one durable request to a worker host.
 type ImageOperation struct {
-	ID             string             `json:"id"`
-	EngineID       string             `json:"host_id"`
+	ID       string `json:"id"`
+	EngineID string `json:"host_id"`
+	// Hostname is the host's name as its last inventory gave it, empty
+	// when no inventory has named it.
+	Hostname       string             `json:"hostname,omitempty"`
 	WorkerID       string             `json:"worker_id,omitempty"`
 	Kind           ImageOperationKind `json:"kind"`
 	ActorID        string             `json:"actor_id,omitempty"`

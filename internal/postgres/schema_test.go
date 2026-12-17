@@ -13,7 +13,7 @@ import (
 func TestSessionRowsHaveOpaqueIDsAndClientDetails(t *testing.T) {
 	ctx := context.Background()
 	database := pgtest.Open(t)
-	if _, err := database.Pool.Exec(ctx, `INSERT INTO people (id, username, password_hash) VALUES ('p1', 'darius', 'x')`); err != nil {
+	if _, err := database.Pool.Exec(ctx, `INSERT INTO people (id, username, password_hash) VALUES ('p1', 'carol', 'x')`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := database.Pool.Exec(ctx, `

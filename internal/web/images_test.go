@@ -59,10 +59,13 @@ func TestImagesPageShowsInventoryMissingCacheAndTabs(t *testing.T) {
 	}
 
 	resp, body = admin.do(http.MethodGet, "/operations", nil, nil)
-	expect(t, resp, body, http.StatusOK, "Image operations", "image.prune", "pending")
+	expect(t, resp, body, http.StatusOK, "Image operations", "Prune images", `<span title="engine-1">host</span>`, "pending")
+	if strings.Contains(body, "image.prune") {
+		t.Error("the operations page shows an operation's internal kind")
+	}
 
 	resp, body = admin.do(http.MethodGet, "/workers", nil, nil)
-	expect(t, resp, body, http.StatusOK, "Recent image operations", "image.prune", "pending")
+	expect(t, resp, body, http.StatusOK, "Recent image operations", "Prune images", "pending")
 
 	resp, body = admin.do(http.MethodGet, "/workers?plan=engine-1", nil, nil)
 	expect(t, resp, body, http.StatusOK, "Prune plan for host", "This would remove", "app:old", "Prune these images", "within the newest 1 tags", `name="target" value="app:old|sha256:old"`)
@@ -194,5 +197,45 @@ func TestImagesPageDisablesActionsWhenFactsAreIncomplete(t *testing.T) {
 	}
 	if !strings.Contains(body, `action="/images/cache-prune"`) {
 		t.Error("the page hid the cache prune action with incomplete image facts")
+	}
+}
+
+// The build cache tile counts every host's cache and says whether it is
+// trimmed, as each host is.
+func TestWorkersCacheTileCountsEveryHost(t *testing.T) {
+	app, database, _, admin := setupApp(t)
+	signIn(t, database, admin, "lead", true)
+	tile := func() string {
+		t.Helper()
+		resp, body := admin.do(http.MethodGet, "/workers", nil, nil)
+		expect(t, resp, body, http.StatusOK)
+		start := strings.Index(body, `<span class="tile-label">Build cache</span>`)
+		if start < 0 {
+			t.Fatal("no build cache tile")
+		}
+		return body[start : start+strings.Index(body[start:], "</li>")]
+	}
+	if got := tile(); !strings.Contains(got, "No inventory yet") {
+		t.Fatalf("tile with no host:\n%s", got)
+	}
+
+	gib := int64(1) << 30
+	if err := app.ci.PublishInventory(t.Context(), ci.HostInventory{
+		EngineID: "engine-off", Hostname: "build-off", CacheSize: 8 * gib, CacheDisabled: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := tile(); !strings.Contains(got, "8.0 GiB") || strings.Contains(got, "tile-of") || !strings.Contains(got, "Automatic trimming is off") {
+		t.Fatalf("tile with trimming off:\n%s", got)
+	}
+
+	if err := app.ci.PublishInventory(t.Context(), ci.HostInventory{
+		EngineID: "engine-on", Hostname: "build-on", CacheSize: 2 * gib,
+		Cache: ci.ImageCachePolicy{KeepGiB: 10, OlderThanHours: 168},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := tile(); !strings.Contains(got, "10.0 GiB") || strings.Contains(got, "tile-of") || !strings.Contains(got, "Trimmed automatically on 1 of 2 hosts") {
+		t.Fatalf("tile with one host of two trimming:\n%s", got)
 	}
 }

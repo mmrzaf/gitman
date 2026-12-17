@@ -58,7 +58,7 @@ if [ -n "$FAKE_DOCKER_DOWN" ]; then
 fi
 case "$1" in
 version) echo 29.0.0; exit 0 ;;
-info) echo fake-engine; exit 0 ;;
+info) echo fake-engine fake-host; exit 0 ;;
 image)
  if [ "$2" = ls ]; then
   case "$*" in

@@ -16,7 +16,7 @@ func TestSessionLifecycle(t *testing.T) {
 	database := pgtest.Open(t)
 	svc := NewService(database)
 
-	p, err := svc.Create(ctx, "darius", "correct-horse-battery", false, "")
+	p, err := svc.Create(ctx, "carol", "correct-horse-battery", false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestSessionDetailsAndThrottledLastSeen(t *testing.T) {
 	ctx := context.Background()
 	database := pgtest.Open(t)
 	svc := NewService(database)
-	p, err := svc.Create(ctx, "darius", "correct-horse-battery", false, "")
+	p, err := svc.Create(ctx, "carol", "correct-horse-battery", false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +168,7 @@ func TestSessionExpires(t *testing.T) {
 	database := pgtest.Open(t)
 	svc := NewService(database)
 
-	p, err := svc.Create(ctx, "darius", "correct-horse-battery", false, "")
+	p, err := svc.Create(ctx, "carol", "correct-horse-battery", false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +185,7 @@ func TestSessionsAreCappedAndUserAgentIsTruncated(t *testing.T) {
 	ctx := context.Background()
 	database := pgtest.Open(t)
 	svc := NewService(database)
-	p, err := svc.Create(ctx, "darius", "correct-horse-battery", false, "")
+	p, err := svc.Create(ctx, "carol", "correct-horse-battery", false, "")
 	if err != nil {
 		t.Fatal(err)
 	}

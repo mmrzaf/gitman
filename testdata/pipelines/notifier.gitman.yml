@@ -1,4 +1,4 @@
-# sms-gateway on Gitman. Every run builds sms-gateway:<version> on the
+# notifier on Gitman. Every run builds notifier:<version> on the
 # host's Docker; a v* tag also deploys it to production.
 #
 # Ref rules: develop and main need run and docker; v* tags need run,
@@ -10,27 +10,27 @@ requires:
   - gcr.io/distroless/static-debian12:nonroot
 
 images:
-  sms-gateway: {keep: 3}
+  notifier: {keep: 3}
 
 env:
   DOCKER_BUILDKIT: "1"
   GO_IMAGE: golang:1.26-bookworm
   RUNTIME_IMAGE: gcr.io/distroless/static-debian12:nonroot
-  DEBIAN_MIRROR: http://linux-mirror.liara.ir/repository/debian
-  DEBIAN_SECURITY_MIRROR: http://linux-mirror.liara.ir/repository/debian-security
-  GOPROXY: https://mirror.abrha.net/repository/go/,direct
+  DEBIAN_MIRROR: http://mirror.example.net/debian
+  DEBIAN_SECURITY_MIRROR: http://mirror.example.net/debian-security
+  GOPROXY: https://mirror.example.net/go/,direct
 
 targets:
   production:
     tag: "v*"
     env:
-      DEPLOY_DIR: /srv/apps/sms-gateway
+      DEPLOY_DIR: /srv/apps/notifier
 
 steps:
   - name: build image
     run: |
       set -eu
-      image="sms-gateway:$GITMAN_VERSION"
+      image="notifier:$GITMAN_VERSION"
       docker build \
         --pull=false \
         --build-arg GO_IMAGE="$GO_IMAGE" \
@@ -40,7 +40,7 @@ steps:
         --build-arg GOPROXY="$GOPROXY" \
         --build-arg VERSION="$GITMAN_VERSION" \
         --build-arg COMMIT="$GITMAN_COMMIT" \
-        --label "org.opencontainers.image.title=sms-gateway" \
+        --label "org.opencontainers.image.title=notifier" \
         --label "org.opencontainers.image.revision=$GITMAN_COMMIT" \
         --label "org.opencontainers.image.ref.name=$GITMAN_REF" \
         --label "org.opencontainers.image.version=$GITMAN_VERSION" \
@@ -52,8 +52,8 @@ steps:
   - name: check image
     run: |
       set -eu
-      image="sms-gateway:$GITMAN_VERSION"
-      docker run --rm "$image" gateway version
+      image="notifier:$GITMAN_VERSION"
+      docker run --rm "$image" notifier version
       revision="$(docker image inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$image")"
       test "$revision" = "$GITMAN_COMMIT"
 
@@ -61,7 +61,7 @@ steps:
     when: production
     run: |
       set -eu
-      image="sms-gateway:$GITMAN_VERSION"
+      image="notifier:$GITMAN_VERSION"
       compose="$(cat deploy/docker-compose.prod.yml)"
       docker run --rm \
         --network host \

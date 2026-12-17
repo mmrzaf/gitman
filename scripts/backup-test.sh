@@ -19,7 +19,7 @@ code=$(curl -sS -b "$reader_jar" -c "$reader_jar" -o /dev/null -w '%{http_code}'
 rm -f "$RUN/admin.txt" "$reader_jar"
 "$BIN" admin reader add demo mina
 READER_TOKEN=$("$BIN" admin token create mina restored-reader | awk '/^Token:/ {print $2}')
-TOKEN=$("$BIN" admin token create --write --repos demo darius backup-check | awk '/^Token:/ {print $2}')
+TOKEN=$("$BIN" admin token create --write --repos demo carol backup-check | awk '/^Token:/ {print $2}')
 "$BIN" admin rule set --run --force --deploy demo branch main
 git -C "$W" init -q -b main
 git -C "$W" config user.name Integration
@@ -38,7 +38,7 @@ PIPELINE
 printf '# Backup check\n' >"$W/README.md"
 git -C "$W" add -A
 git -C "$W" commit -qm 'Retained source'
-git -C "$W" push "http://darius:$TOKEN@127.0.0.1:$PORT/demo.git" main
+git -C "$W" push "http://carol:$TOKEN@127.0.0.1:$PORT/demo.git" main
 retained_commit=$(git -C "$W" rev-parse HEAD)
 # Seed completed history independently of Docker: this check tests restoration,
 # while e2e.sh tests execution and receipt recording against a real daemon.
@@ -67,7 +67,7 @@ git -C "$W" rm -q -rf .
 printf '# Replacement source\n' >"$W/README.md"
 git -C "$W" add README.md
 git -C "$W" commit -qm 'Replacement history'
-git -C "$W" push --force "http://darius:$TOKEN@127.0.0.1:$PORT/demo.git" HEAD:main
+git -C "$W" push --force "http://carol:$TOKEN@127.0.0.1:$PORT/demo.git" HEAD:main
 current_commit=$(git -C "$W" rev-parse HEAD)
 repo_id=$(psql -X -d "$DATABASE" -tAc "SELECT id FROM repos WHERE name='demo'")
 repo_path="$GITMAN_DATA_DIR/repos/$repo_id.git"
@@ -105,7 +105,7 @@ git -C "$RUN/clone" fetch -q origin "$retained_commit"
 [[ $(psql -X -d "$DATABASE" -tAc "SELECT value FROM run_summary WHERE key='fixture'") == 'retained summary' ]] || fail 'run summary lost'
 [[ $(psql -X -d "$DATABASE" -tAc "SELECT count(*) FROM deployments WHERE target='staging' AND commit_hash='$retained_commit' AND run_id IS NOT NULL AND step_id IS NOT NULL") == 1 ]] || fail 'deployment history lost'
 if git ls-remote "http://mina:$READER_TOKEN@127.0.0.1:$PORT/private.git" >"$RUN/reader-denied.log" 2>&1; then fail 'reader gained ungranted access'; fi
-if git ls-remote "http://darius:$TOKEN@127.0.0.1:$PORT/private.git" >"$RUN/denied.log" 2>&1; then fail 'token repository scope lost'; fi
+if git ls-remote "http://carol:$TOKEN@127.0.0.1:$PORT/private.git" >"$RUN/denied.log" 2>&1; then fail 'token repository scope lost'; fi
 "$BIN" admin reader remove demo mina
 if git ls-remote "http://mina:$READER_TOKEN@127.0.0.1:$PORT/demo.git" >"$RUN/revoked-reader.log" 2>&1; then fail 'revoked reader retained access'; fi
 step 'BACKUP RESTORE OK'
