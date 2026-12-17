@@ -36,12 +36,12 @@ func insertRun(ctx context.Context, tx postgres.Querier, run *Created, p CreateP
 	_, err = tx.Exec(ctx, `
 		INSERT INTO runs (id, repo_id, number, commit_hash, ref_kind, ref_name, trigger, triggered_by, push_id,
 		                  status, reason, target, version, allow_secrets, pipeline, finished_at, timeout_ns, required_images,
-		                  instance_variables)
+		                  instance_variables, token_name)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, ''), NULLIF($9, ''), $10, $11, $12, $13, $14,
-		        $16::bytea, CASE WHEN $15 THEN now() END, $17, $18, $19::jsonb)
+		        $16::bytea, CASE WHEN $15 THEN now() END, $17, $18, $19::jsonb, $20)
 	`, run.ID, p.RepoID, number, p.Commit, string(p.RefKind), p.RefName, p.Trigger, p.PersonID, p.PushID,
 		run.Status, run.Reason, run.Target, run.Version, p.Decision.AllowSecrets, finished, p.Pipeline, int64(timeout), normalizeImages(images),
-		variables)
+		variables, p.TokenName)
 	if err != nil {
 		return fmt.Errorf("insert run: %w", err)
 	}
@@ -102,7 +102,7 @@ func supersedeQueued(ctx context.Context, tx postgres.Querier, repoID string, re
 
 const summaryColumns = `
 	r.id, repos.name, r.number, r.ref_kind, r.ref_name, r.commit_hash, r.trigger, r.status, r.reason, r.target,
-	COALESCE(p.username, ''), r.queued_at, r.started_at, r.finished_at,
+	COALESCE(p.username, ''), r.token_name, r.queued_at, r.started_at, r.finished_at,
 	(EXISTS(SELECT 1 FROM deployments WHERE run_id = r.id)
 	 OR EXISTS(SELECT 1 FROM steps s WHERE s.run_id = r.id AND s.type = 'deploy' AND s.status = 'passed'))
 `
@@ -110,7 +110,7 @@ const summaryColumns = `
 func scanSummary(row interface{ Scan(...any) error }) (Summary, error) {
 	var s Summary
 	err := row.Scan(&s.ID, &s.RepoName, &s.Number, &s.RefKind, &s.RefName, &s.Commit, &s.Trigger, &s.Status, &s.Reason, &s.Target,
-		&s.Actor, &s.QueuedAt, &s.StartedAt, &s.FinishedAt, &s.Deployed)
+		&s.Actor, &s.Token, &s.QueuedAt, &s.StartedAt, &s.FinishedAt, &s.Deployed)
 	return s, err
 }
 
@@ -239,7 +239,7 @@ func selectLatestRunsForRepos(ctx context.Context, q postgres.Querier, repoIDs [
 		var repoID string
 		var s Summary
 		if err := rows.Scan(&repoID, &s.ID, &s.RepoName, &s.Number, &s.RefKind, &s.RefName, &s.Commit, &s.Trigger, &s.Status, &s.Reason, &s.Target,
-			&s.Actor, &s.QueuedAt, &s.StartedAt, &s.FinishedAt, &s.Deployed); err != nil {
+			&s.Actor, &s.Token, &s.QueuedAt, &s.StartedAt, &s.FinishedAt, &s.Deployed); err != nil {
 			return nil, fmt.Errorf("scan latest run: %w", err)
 		}
 		result[repoID] = s
@@ -701,7 +701,7 @@ func selectRunDetail(ctx context.Context, q postgres.Querier, repoID string, num
 		LEFT JOIN people p ON p.id = r.triggered_by
 		WHERE r.repo_id = $1 AND r.number = $2
 	`, repoID, number).Scan(&d.ID, &d.RepoName, &d.Number, &d.RefKind, &d.RefName, &d.Commit, &d.Trigger, &d.Status, &d.Reason, &d.Target,
-		&d.Actor, &d.QueuedAt, &d.StartedAt, &d.FinishedAt, &d.Deployed,
+		&d.Actor, &d.Token, &d.QueuedAt, &d.StartedAt, &d.FinishedAt, &d.Deployed,
 		&d.RepoID, &d.Version, &d.AllowSecrets, &d.CancelRequested, &variables, &pipeline)
 	if err != nil {
 		return nil, postgres.NormalizeNotFound(err)

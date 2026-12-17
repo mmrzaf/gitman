@@ -357,7 +357,11 @@ func (a *App) runCancel(w http.ResponseWriter, r *http.Request) error {
 	if _, err := a.mayRun(r, repo, run.RefKind, run.RefName, "cancel its runs"); err != nil {
 		return err
 	}
-	err = a.ci.Cancel(r.Context(), repo.ID, run.Number, personFrom(r).Username)
+	by := personFrom(r).Username
+	if name := tokenName(r); name != "" {
+		by += ", token " + name
+	}
+	err = a.ci.Cancel(r.Context(), repo.ID, run.Number, by)
 	switch {
 	case errors.Is(err, ci.ErrRunFinished) && wantsJSON(r):
 		return apperr.New(apperr.KindConflict, fmt.Sprintf("Run #%d had already finished.", run.Number))
@@ -512,7 +516,7 @@ func (a *App) startRun(w http.ResponseWriter, r *http.Request, repo *reposvc.Rep
 	}
 	run, err := a.ci.Start(r.Context(), ci.StartParams{
 		RepoID: repo.ID, Git: gitRepo, Commit: commit, RefKind: kind, RefName: name,
-		PersonID: person.ID, Decision: decision,
+		PersonID: person.ID, TokenName: tokenName(r), Decision: decision,
 	})
 	if err != nil {
 		return err
@@ -544,8 +548,10 @@ type RunSummary struct {
 	Commit     string     `json:"commit"`
 	Target     string     `json:"target"`
 	// Deployed is whether the run's deploy step shipped to its target.
-	Deployed   bool       `json:"deployed"`
-	StartedBy  string     `json:"started_by"`
+	Deployed  bool   `json:"deployed"`
+	StartedBy string `json:"started_by"`
+	// Token names the access token the run was started with, if any.
+	Token      string     `json:"token"`
 	QueuedAt   time.Time  `json:"queued_at"`
 	StartedAt  *time.Time `json:"started_at"`
 	FinishedAt *time.Time `json:"finished_at"`
@@ -599,7 +605,7 @@ func (a *App) runSummaryJSON(s ci.Summary) RunSummary {
 	return RunSummary{
 		ID: s.ID, Repository: s.RepoName, Number: s.Number, Status: s.Status, Reason: s.Reason,
 		Trigger: s.Trigger, RefKind: s.RefKind, RefName: s.RefName, Commit: s.Commit, Target: s.Target,
-		Deployed: s.Deployed, StartedBy: s.Actor,
+		Deployed: s.Deployed, StartedBy: s.Actor, Token: s.Token,
 		QueuedAt: s.QueuedAt.UTC(), StartedAt: utc(s.StartedAt), FinishedAt: utc(s.FinishedAt),
 		URL: a.cfg.PublicURL + runPath(s.RepoName, s.Number),
 	}

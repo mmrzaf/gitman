@@ -170,7 +170,7 @@ func pushRuns(ctx context.Context, q postgres.Querier, pushIDs []string) (map[st
 func recentRuns(ctx context.Context, q postgres.Querier, f filter) ([]Entry, error) {
 	clause, args := f.clause("r.repo_id")
 	rows, err := q.Query(ctx, `
-		SELECT repos.name, r.finished_at, COALESCE(p.username, ''), r.number, r.status, r.trigger
+		SELECT repos.name, r.finished_at, COALESCE(p.username, ''), r.number, r.status, r.trigger, r.token_name
 		FROM runs r
 		JOIN repos ON repos.id = r.repo_id
 		LEFT JOIN people p ON p.id = r.triggered_by
@@ -185,7 +185,7 @@ func recentRuns(ctx context.Context, q postgres.Querier, f filter) ([]Entry, err
 	var entries []Entry
 	for rows.Next() {
 		e := Entry{Kind: KindRun}
-		if err := rows.Scan(&e.RepoName, &e.At, &e.Actor, &e.RunNumber, &e.Status, &e.Trigger); err != nil {
+		if err := rows.Scan(&e.RepoName, &e.At, &e.Actor, &e.RunNumber, &e.Status, &e.Trigger, &e.Token); err != nil {
 			return nil, fmt.Errorf("scan run: %w", err)
 		}
 		entries = append(entries, e)
@@ -451,7 +451,7 @@ var onItsUpdate = `EXISTS (
 // shown on the line of the ref change that started them.
 func repoRuns(ctx context.Context, q postgres.Querier, repoID string, limit int, cursor *feedCursor) ([]RepoEntry, error) {
 	rows, err := q.Query(ctx, `
-		SELECT r.id, r.finished_at, COALESCE(p.username, ''), r.number, r.status, r.ref_kind, r.ref_name
+		SELECT r.id, r.finished_at, COALESCE(p.username, ''), r.number, r.status, r.ref_kind, r.ref_name, r.token_name
 		FROM runs r
 		LEFT JOIN people p ON p.id = r.triggered_by
 		WHERE r.repo_id = $1 AND r.finished_at IS NOT NULL AND NOT `+onItsUpdate+`
@@ -467,7 +467,7 @@ func repoRuns(ctx context.Context, q postgres.Querier, repoID string, limit int,
 	for rows.Next() {
 		e := RepoEntry{Kind: KindRun}
 		var kind string
-		if err := rows.Scan(&e.id, &e.At, &e.Actor, &e.RunNumber, &e.RunStatus, &kind, &e.RefName); err != nil {
+		if err := rows.Scan(&e.id, &e.At, &e.Actor, &e.RunNumber, &e.RunStatus, &kind, &e.RefName, &e.Token); err != nil {
 			return nil, fmt.Errorf("scan repository run: %w", err)
 		}
 		e.RefKind = git.Kind(kind)

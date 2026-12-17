@@ -247,6 +247,14 @@ func tokenFrom(r *http.Request) *auth.AccessToken {
 	return nil
 }
 
+// tokenName names the access token a request carries, empty for a session.
+func tokenName(r *http.Request) string {
+	if token := tokenFrom(r); token != nil {
+		return token.Name
+	}
+	return ""
+}
+
 // signedIn returns who a request is from as it stands now, by its session
 // or its access token, for a stream that must not outlive a revocation.
 func (a *App) signedIn(ctx context.Context, r *http.Request) (*auth.Person, *auth.AccessToken, error) {

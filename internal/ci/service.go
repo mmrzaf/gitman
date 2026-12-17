@@ -422,6 +422,9 @@ type StartParams struct {
 	RefKind  git.Kind
 	RefName  string
 	PersonID string
+	// TokenName names the access token the person started the run with,
+	// empty from a browser.
+	TokenName string
 	// Decision is what the repository's rules allow this person on this
 	// ref; the caller has already checked that they may push to it.
 	Decision repo.Decision
@@ -460,7 +463,7 @@ func (s *Service) Start(ctx context.Context, p StartParams) (*Created, error) {
 		var err error
 		run, err = s.CreateTx(ctx, tx, CreateParams{
 			RepoID: p.RepoID, Commit: p.Commit, RefKind: p.RefKind, RefName: p.RefName,
-			Trigger: TriggerManual, PersonID: p.PersonID,
+			Trigger: TriggerManual, PersonID: p.PersonID, TokenName: p.TokenName,
 			Pipeline: data, PipelineProblem: problem, Decision: p.Decision,
 		})
 		return err

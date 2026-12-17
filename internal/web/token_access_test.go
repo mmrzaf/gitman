@@ -206,7 +206,7 @@ func TestTokenReachesEveryRunRoute(t *testing.T) {
 	}
 
 	resp, body = c.do(http.MethodPost, "/"+name+"/runs/1/cancel", url.Values{}, nil)
-	if run = decode[Run](t, resp, body, http.StatusOK); run.Status != "cancelled" {
+	if run = decode[Run](t, resp, body, http.StatusOK); run.Status != "cancelled" || run.Reason != "Cancelled by lead, token deploy-bot." {
 		t.Fatalf("cancelled run = %+v", run)
 	}
 	resp, body = c.do(http.MethodPost, "/"+name+"/runs/1/again", url.Values{}, nil)
@@ -215,8 +215,18 @@ func TestTokenReachesEveryRunRoute(t *testing.T) {
 		t.Fatalf("again = %+v, Location %q", again, resp.Header.Get("Location"))
 	}
 	resp, body = c.do(http.MethodPost, "/"+name+"/runs", url.Values{"ref": {"refs/heads/main"}}, nil)
-	if started := decode[Run](t, resp, body, http.StatusCreated); started.Number != 3 || started.Trigger != "manual" || started.StartedBy != "lead" {
+	if started := decode[Run](t, resp, body, http.StatusCreated); started.Number != 3 || started.Trigger != "manual" || started.StartedBy != "lead" || started.Token != "deploy-bot" {
 		t.Fatalf("started = %+v", started)
+	}
+	// The pages name the token beside the person who started the run with it.
+	resp, body = f.admin.do(http.MethodGet, "/"+name+"/runs/3", nil, nil)
+	expect(t, resp, body, http.StatusOK, `<span class="person">lead</span>, token deploy-bot`)
+	resp, body = f.admin.do(http.MethodGet, "/"+name+"/runs", nil, nil)
+	expect(t, resp, body, http.StatusOK, `<span class="person">lead</span><span class="muted">, token deploy-bot</span>`)
+	c.do(http.MethodPost, "/"+name+"/runs/3/cancel", url.Values{}, nil)
+	for _, feed := range []string{"/", "/" + name} {
+		resp, body = f.admin.do(http.MethodGet, feed, nil, nil)
+		expect(t, resp, body, http.StatusOK, `<span class="muted">· <span class="person">lead</span>, token deploy-bot</span>`)
 	}
 
 	stream := c.open(t, "/events?repo="+repo.ID)
