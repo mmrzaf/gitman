@@ -94,8 +94,9 @@ Execution checks again before starting a step.
 
 Every download the image build makes is a build argument (`GO_IMAGE`,
 `RUNTIME_IMAGE`, `DOCKER_CLI_IMAGE`, `APK_MIRROR`, `GOPROXY`); see the top of the `Dockerfile`.
-Gitman's own [`.gitman.yml`](.gitman.yml) uses the public registries and module
-proxy by default; change these arguments to use your own mirrors.
+Gitman's own [`.gitman.yml`](.gitman.yml) takes `GOPROXY` and `APK_MIRROR`
+from the instance variables, so a server with its own mirrors sets them once
+there instead of in every pipeline.
 
 ## Configuration
 
