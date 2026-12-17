@@ -96,9 +96,9 @@ Each image is classified as:
 
 - **Required** — it is the `image` or a member of `requires` of a pipeline that
   can still run: every queued or running run; the latest run at the head of
-  every branch a ref rule matches; the same for the newest tag a ref rule
-  matches in each repository; and the run behind each target's live
-  deployment, so it can be run again to roll back. Older tags do not count, so
+  every branch a ref rule matches; the same for the most recently pushed tags
+  a ref rule matches in each repository (every tag of that push); and the run
+  behind each target's live deployment, so it can be run again to roll back. Older tags do not count, so
   the base images of past releases stop being required. An exact required
   reference (including implicit `:latest` and digest references) is never
   pruned and cannot be removed from the page or by `images remove`.

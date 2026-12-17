@@ -25,9 +25,9 @@ type pipelineFact struct {
 
 // selectRequiredPipelines returns the stored pipeline bytes of every run
 // whose images may still be needed: every queued or running run; the latest
-// run at the head of every branch a ref rule matches; the same for the
-// newest tag a ref rule matches in each repository; and the run behind each
-// target's live deployment, so it can be run again to roll back.
+// run at the head of every branch a ref rule matches; the same for the most
+// recently pushed tags a ref rule matches in each repository; and the run
+// behind each target's live deployment, so it can be run again to roll back.
 //
 // Older tags do not count. Their runs are history: keeping their images
 // would leave the base images of every past release required for good.
@@ -148,7 +148,9 @@ type requiredRef struct {
 }
 
 // selectRequiredRefs returns every branch a ref rule matches, and in each
-// repository the most recently pushed tag a ref rule matches.
+// repository the most recently pushed tags a ref rule matches: every tag of
+// that push, since tags pushed together share their time and nothing else
+// ranks them.
 func selectRequiredRefs(ctx context.Context, q postgres.Querier) ([]requiredRef, error) {
 	type ruleKey struct {
 		repoID string
@@ -173,33 +175,34 @@ func selectRequiredRefs(ctx context.Context, q postgres.Querier) ([]requiredRef,
 		return nil, fmt.Errorf("list rules for image facts: %w", err)
 	}
 
-	// Newest tag first in each repository, so the first matched tag seen is
-	// the one that counts.
+	// Newest tags first in each repository, so the first matched tag seen
+	// sets the push whose tags count.
 	rows, err = q.Query(ctx, `
-		SELECT repo_id, kind, name FROM refs
-		ORDER BY repo_id, kind, CASE WHEN kind = 'tag' THEN updated_at END DESC, name DESC
+		SELECT repo_id, kind, name, updated_at FROM refs
+		ORDER BY repo_id, kind, CASE WHEN kind = 'tag' THEN updated_at END DESC, name
 	`)
 	if err != nil {
 		return nil, fmt.Errorf("list refs for image facts: %w", err)
 	}
 	defer rows.Close()
 	var matched []requiredRef
-	hasTag := map[string]bool{}
+	newestTag := map[string]time.Time{}
 	for rows.Next() {
 		var r requiredRef
 		var kind string
-		if err := rows.Scan(&r.repoID, &kind, &r.name); err != nil {
+		var updated time.Time
+		if err := rows.Scan(&r.repoID, &kind, &r.name, &updated); err != nil {
 			return nil, fmt.Errorf("scan ref for image facts: %w", err)
 		}
 		r.kind = git.Kind(kind)
-		if r.kind == git.KindTag && hasTag[r.repoID] {
+		if newest, ok := newestTag[r.repoID]; ok && r.kind == git.KindTag && !updated.Equal(newest) {
 			continue
 		}
 		if !slices.ContainsFunc(rules[ruleKey{r.repoID, r.kind}], func(pattern string) bool { return git.MatchPattern(pattern, r.name) }) {
 			continue
 		}
 		if r.kind == git.KindTag {
-			hasTag[r.repoID] = true
+			newestTag[r.repoID] = updated
 		}
 		matched = append(matched, r)
 	}

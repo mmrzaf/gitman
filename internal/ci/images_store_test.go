@@ -208,6 +208,31 @@ func TestImageFactsKeepTheNewestTagAndTheLiveDeployment(t *testing.T) {
 	if _, ok := facts.Required[NormalizeImageReference("golang:1.25")]; ok {
 		t.Error("an older tag that nothing has live kept its image required")
 	}
+
+	// Tags pushed together share their time; nothing else ranks them, so
+	// every tag of the newest push counts.
+	if _, err := database.Pool.Exec(ctx, `
+		INSERT INTO refs (repo_id, kind, name, commit_hash, updated_at) VALUES
+		 ('r1', 'tag', 'v1.9.0', 'c4', now()), ('r1', 'tag', 'v1.10.0', 'c5', now())`); err != nil {
+		t.Fatal(err)
+	}
+	for i, tag := range []struct{ name, commit, image string }{{"v1.9.0", "c4", "golang:1.28"}, {"v1.10.0", "c5", "golang:1.29"}} {
+		if _, err := database.Pool.Exec(ctx, `
+			INSERT INTO runs (id, repo_id, number, commit_hash, trigger, status, ref_kind, ref_name, pipeline, finished_at)
+			VALUES ($1, 'r1', $2, $3, 'push', 'passed', 'tag', $4, $5, now())
+		`, "run-"+tag.name, i+4, tag.commit, tag.name, []byte("image: "+tag.image+"\nsteps:\n  - name: build\n    run: echo hi\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	facts, err = NewService(database).ImageFacts(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for ref, want := range map[string]bool{"golang:1.29": true, "golang:1.28": true, "golang:1.27": false} {
+		if _, ok := facts.Required[NormalizeImageReference(ref)]; ok != want {
+			t.Errorf("%s required = %v, want %v", ref, ok, want)
+		}
+	}
 }
 
 func TestPublishInventoryReplacesInPlace(t *testing.T) {
