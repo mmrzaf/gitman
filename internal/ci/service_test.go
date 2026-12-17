@@ -601,7 +601,7 @@ func TestFailLostRuns(t *testing.T) {
 	if err := database.Pool.QueryRow(ctx, `SELECT status, reason FROM runs WHERE id = $1`, run.ID).Scan(&status, &reason); err != nil {
 		t.Fatal(err)
 	}
-	if status != "failed" || reason != "The worker running it stopped responding." {
+	if status != "failed" || reason != "The worker running it was stopped before the run finished." {
 		t.Fatalf("lost run = %s %q", status, reason)
 	}
 }
@@ -617,7 +617,7 @@ func TestFailLostRunsComparesAgainstTheDatabasesClock(t *testing.T) {
 	database := pgtest.Open(t)
 	seedRepo(t, database, "r1", "demo")
 	svc := NewService(database)
-	createQueuedRun(t, database, svc, false)
+	run := createQueuedRun(t, database, svc, false)
 	if err := svc.RegisterWorker(ctx, "w1", "host"); err != nil {
 		t.Fatal(err)
 	}
@@ -632,6 +632,10 @@ func TestFailLostRunsComparesAgainstTheDatabasesClock(t *testing.T) {
 	}
 	if n, err := svc.FailLostRuns(ctx, time.Minute); err != nil || n != 1 {
 		t.Fatalf("FailLostRuns(1m) with a 90s-old heartbeat = %d, %v; want lost", n, err)
+	}
+	var reason string
+	if err := database.Pool.QueryRow(ctx, `SELECT reason FROM runs WHERE id = $1`, run.ID).Scan(&reason); err != nil || reason != "The worker running it stopped responding." {
+		t.Fatalf("a silent worker's run failed with %q, %v", reason, err)
 	}
 }
 

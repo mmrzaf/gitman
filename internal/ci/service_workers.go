@@ -51,20 +51,24 @@ const WorkerReadyAfter = time.Minute
 func (s *Service) FailLostRuns(ctx context.Context, staleAfter time.Duration) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	var lost []string
+	var lost []lostRun
 	err := s.db.Tx(ctx, func(tx postgres.Tx) error {
 		var err error
 		if lost, err = selectLostRuns(ctx, tx, staleAfter); err != nil {
 			return err
 		}
-		for _, runID := range lost {
-			if _, err := finishRunRow(ctx, tx, runID, StatusFailed, "The worker running it stopped responding."); err != nil {
+		for _, run := range lost {
+			reason := "The worker running it stopped responding."
+			if run.Stopped {
+				reason = "The worker running it was stopped before the run finished."
+			}
+			if _, err := finishRunRow(ctx, tx, run.ID, StatusFailed, reason); err != nil {
 				return err
 			}
-			if err := settleOpenSteps(ctx, tx, runID, StepFailed, StepSkipped); err != nil {
+			if err := settleOpenSteps(ctx, tx, run.ID, StepFailed, StepSkipped); err != nil {
 				return err
 			}
-			if err := notify(ctx, tx, NotifyChannel, runID); err != nil {
+			if err := notify(ctx, tx, NotifyChannel, run.ID); err != nil {
 				return err
 			}
 		}

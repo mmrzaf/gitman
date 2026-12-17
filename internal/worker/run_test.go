@@ -358,7 +358,7 @@ func TestRunStartsNoStepOnceTheRunHasEnded(t *testing.T) {
 	if calls := f.fake.runCalls(t); len(calls) != 0 {
 		t.Fatalf("started %d containers for a run that had already ended", len(calls))
 	}
-	if detail.Status != ci.StatusFailed || detail.Reason != "The worker running it stopped responding." {
+	if detail.Status != ci.StatusFailed || detail.Reason != "The worker running it was stopped before the run finished." {
 		t.Fatalf("run = %s %q; want the lost-worker failure kept", detail.Status, detail.Reason)
 	}
 }

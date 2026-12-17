@@ -643,6 +643,13 @@ func markWorkerStopped(ctx context.Context, q postgres.Querier, workerID string)
 	return nil
 }
 
+// lostRun is a running run whose worker is gone, and whether that worker
+// said it was stopping rather than falling silent.
+type lostRun struct {
+	ID      string
+	Stopped bool
+}
+
 // selectLostRuns locks and returns running runs whose worker has not
 // heartbeated in the last staleAfter, or has stopped. The schema keeps a
 // running run's worker in existence.
@@ -650,9 +657,9 @@ func markWorkerStopped(ctx context.Context, q postgres.Querier, workerID string)
 // heartbeat with the database's now(), so comparing against a caller's
 // local clock would make detection depend on clock skew between the
 // database host and whichever worker happens to call this.
-func selectLostRuns(ctx context.Context, tx postgres.Tx, staleAfter time.Duration) ([]string, error) {
+func selectLostRuns(ctx context.Context, tx postgres.Tx, staleAfter time.Duration) ([]lostRun, error) {
 	rows, err := tx.Query(ctx, `
-		SELECT runs.id FROM runs
+		SELECT runs.id, workers.stopped_at IS NOT NULL FROM runs
 		JOIN workers ON workers.id = runs.worker_id
 		WHERE runs.status = 'running'
 		  AND (workers.stopped_at IS NOT NULL OR workers.heartbeat_at < now() - make_interval(secs => $1))
@@ -662,15 +669,15 @@ func selectLostRuns(ctx context.Context, tx postgres.Tx, staleAfter time.Duratio
 		return nil, fmt.Errorf("find lost runs: %w", err)
 	}
 	defer rows.Close()
-	var ids []string
+	var lost []lostRun
 	for rows.Next() {
-		var runID string
-		if err := rows.Scan(&runID); err != nil {
+		var run lostRun
+		if err := rows.Scan(&run.ID, &run.Stopped); err != nil {
 			return nil, fmt.Errorf("scan lost run: %w", err)
 		}
-		ids = append(ids, runID)
+		lost = append(lost, run)
 	}
-	return ids, rows.Err()
+	return lost, rows.Err()
 }
 
 func selectRunningRunIDs(ctx context.Context, q postgres.Querier) (map[string]bool, error) {

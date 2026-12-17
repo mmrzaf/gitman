@@ -28,6 +28,8 @@ Each release's section is also its GitHub release notes.
   showed the container's ID as the host's name.
 - The Workers and Operations pages name operations ("Prune images", "Trim
   build cache") and hosts, instead of showing internal kinds and IDs.
+- A run whose worker was stopped before it finished says so. It was reported
+  as if the worker had stopped responding.
 
 ## [1.3.0] - 2026-12-17
 
