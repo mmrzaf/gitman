@@ -5,6 +5,14 @@ Each release's section is also its GitHub release notes.
 
 ## Unreleased
 
+## [1.3.0] - 2026-12-17
+
+Gitman 1.3.0 answers the questions a deploy raises from a terminal, without a
+browser or access to the server: what is live, did my push ship, why did it
+fail, run it now, and put the previous version back. `gitman wait` and its
+siblings use the access token Git already stores, and the run pages answer JSON
+to that token. Runs started with a token show its name.
+
 ### Added
 
 - Runs from a terminal: `gitman status`, `runs`, `wait`, `log` and `run`, run
@@ -23,6 +31,13 @@ Each release's section is also its GitHub release notes.
   page and the feeds show it beside the person's.
 - `git push` says how to follow the runs it started from the terminal.
 - Every response carries a `Gitman-Version` header.
+
+### Fixed
+
+- `gitman doctor` and backups no longer report a schema drift on a database
+  whose collation orders names with underscores differently from `C`.
+- A run's page no longer fails when a worker claims the run while the page
+  loads.
 
 ## [1.2.0] - 2026-12-13
 
