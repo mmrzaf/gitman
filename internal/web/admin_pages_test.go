@@ -257,3 +257,21 @@ func TestWorkersPageReleasesADeploymentHeldByALostWorker(t *testing.T) {
 		t.Fatalf("release recorded as %q, %v", actor, err)
 	}
 }
+
+// An unfinished repository operation is named, with the repository it
+// works on, whether it creates or deletes it.
+func TestOperationsPageNamesRepositoryOperations(t *testing.T) {
+	database, admin := setup(t)
+	signIn(t, database, admin, "lead", true)
+	for _, q := range []string{
+		`INSERT INTO repos (id, name, default_branch) VALUES ('r1', 'example-app', 'main')`,
+		`INSERT INTO repository_operations (id, repo_id, kind, name, payload)
+		 VALUES ('op1', 'r1', 'delete', '', '{"Name": "example-app"}')`,
+	} {
+		if _, err := database.Pool.Exec(context.Background(), q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	resp, body := admin.do(http.MethodGet, "/operations", nil, nil)
+	expect(t, resp, body, http.StatusOK, "Delete repository", `<span title="r1">example-app</span>`)
+}

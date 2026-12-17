@@ -464,6 +464,8 @@ var operationLabels = map[string]string{
 	string(ci.ImageOperationCache):  "Trim build cache",
 	"create":                        "Create repository",
 	"delete":                        "Delete repository",
+	"head":                          "Change default branch",
+	"push":                          "Record push",
 }
 
 // operationLabel names an operation kind; a kind with no label shows as is.
