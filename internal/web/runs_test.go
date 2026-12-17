@@ -164,6 +164,38 @@ func TestRunPageNumbersTheEndOfALongLog(t *testing.T) {
 	}
 }
 
+// TestRunPageTimersTickOnlyWhileRunning is a running run: its own time and
+// its running step's, in the step list and above the output, are marked to
+// tick in the browser, and a step that has not started is not. Once the run
+// has finished, nothing ticks.
+func TestRunPageTimersTickOnlyWhileRunning(t *testing.T) {
+	database, store, b := setupWithStore(t)
+	signIn(t, database, b, "darius", false)
+	repo := seedFilesRepo(t, database, store, b)
+	svc := ci.NewService(database)
+	claim, step := runningRun(t, b, database, repo, store, svc)
+
+	resp, body := b.do(http.MethodGet, "/waiotech/runs/1?step=0", nil, nil)
+	expect(t, resp, body, http.StatusOK, " so far")
+	if n := strings.Count(body, "data-elapsed="); n != 3 {
+		t.Fatalf("%d ticking timers on a running run's page, want 3: the run, and its running step in the list and above the output", n)
+	}
+
+	ctx := context.Background()
+	code := 0
+	if err := svc.StepFinished(ctx, claim.RunID, step, ci.StepPassed, &code); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Finish(ctx, claim.RunID, ci.Outcome{Status: ci.StatusPassed}); err != nil {
+		t.Fatal(err)
+	}
+	resp, body = b.do(http.MethodGet, "/waiotech/runs/1?step=0", nil, nil)
+	expect(t, resp, body, http.StatusOK)
+	if strings.Contains(body, "data-elapsed=") || strings.Contains(body, " so far") {
+		t.Fatal("a finished run's page still has a ticking timer")
+	}
+}
+
 // TestLogLinesThatLookLikeFailuresAreMarked is a failing step's output:
 // the lines that say so are the ones marked, on the page and for the
 // page's script, which marks streamed lines with the same pattern.

@@ -34,6 +34,8 @@ to that token. Runs started with a token show its name.
 
 ### Fixed
 
+- A running run's time and its running step's count up by themselves on the
+  run's page, together, instead of standing still until the next step starts.
 - `gitman doctor` and backups no longer report a schema drift on a database
   whose collation orders names with underscores differently from `C`.
 - A run's page no longer fails when a worker claims the run while the page

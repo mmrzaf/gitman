@@ -54,6 +54,7 @@ func loadViews(assets *assets) (*views, error) {
 		"add":         func(a, b int) int { return a + b },
 		"sub":         func(a, b int) int { return a - b },
 		"duration":    formatDuration,
+		"seconds":     func(d time.Duration) int64 { return int64(d / time.Second) },
 		"bytes":       formatBytes,
 		"deref":       func(p *int) int { return *p },
 		"lineKind":    lineKind,

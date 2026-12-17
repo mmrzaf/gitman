@@ -28,6 +28,10 @@
 {{/* time: a relative time that stays current, with the exact time on hover. */}}
 {{define "time"}}<time datetime="{{iso .}}" title="{{datetime .}}" data-relative>{{ago .}}</time>{{end}}
 
+{{/* elapsed: how long something still running has run, written as duration
+     writes it; time.js advances it every second until the page refreshes. */}}
+{{define "elapsed"}}<span data-elapsed="{{seconds .}}">{{duration .}}</span>{{end}}
+
 {{/* empty: what a list says when it has nothing to show. Takes (dict
      "Icon" "Title" and optionally "Text"); with "Compact" true it is the
      title alone, on one line, for a small panel. */}}

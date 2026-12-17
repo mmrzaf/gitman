@@ -104,7 +104,7 @@
     <span>{{template "icon" "commit"}}{{template "commit" (commitModel $repo.Name $run.Commit)}}</span>
     <span>{{if eq $run.Trigger "push"}}{{template "icon" "push"}}Pushed{{else}}{{template "icon" "play"}}Started{{end}} by {{template "person" $run.Actor}}{{with $run.Token}}, token {{.}}{{end}} {{template "time" $run.QueuedAt}}</span>
     {{- if $run.StartedAt}}
-    <span>{{template "icon" "history"}}{{duration .Data.Duration}}{{if not $run.FinishedAt}} so far{{end}}</span>
+    <span>{{template "icon" "history"}}{{if $run.FinishedAt}}{{duration .Data.Duration}}{{else}}{{template "elapsed" .Data.Duration}} so far{{end}}</span>
     {{- end}}
     {{- if $run.Target}}
     <span>{{template "icon" "ship"}}{{if $run.Deployed}}Deploy script succeeded for{{else}}Target context:{{end}} <strong>{{$run.Target}}</strong> as <span class="version">{{$run.Version}}</span></span>
@@ -128,7 +128,7 @@
         <li><a class="step is-{{.Status}}" href="?step={{.Index}}"{{if and $sel (eq .ID $sel.ID)}} aria-current="step"{{end}} data-command="Show step {{.Name}}">
           {{template "status-icon" .Status}}
           <span class="step-name">{{.Name}}{{if eq .Type "deploy"}} <span class="chip">deploy</span>{{end}}</span>
-          <span class="step-time">{{if .StartedAt}}{{duration (.Duration $.Data.Now)}}{{else}}{{.Status}}{{end}}</span>
+          <span class="step-time">{{if not .StartedAt}}{{.Status}}{{else if or .FinishedAt $run.FinishedAt}}{{duration (.Duration $.Data.Now)}}{{else}}{{template "elapsed" (.Duration $.Data.Now)}}{{end}}</span>
         </a></li>
         {{- end}}
       </ol>{{end}}
@@ -148,7 +148,7 @@
         {{- with $sel}}
         {{template "status-icon" .Status}}
         <h2 id="output-title" class="run-output-name"><span>{{.Name}}</span></h2>
-        <span class="toolbar-text">{{if .StartedAt}}{{duration (.Duration $.Data.Now)}}{{end}}{{if .ExitCode}} · exit code {{deref .ExitCode}}{{end}}</span>
+        <span class="toolbar-text">{{if .StartedAt}}{{if or .FinishedAt $run.FinishedAt}}{{duration (.Duration $.Data.Now)}}{{else}}{{template "elapsed" (.Duration $.Data.Now)}}{{end}}{{end}}{{if .ExitCode}} · exit code {{deref .ExitCode}}{{end}}</span>
         {{- else}}
         <h2 id="output-title" class="run-output-name"><span>Output</span></h2>
         {{- end}}
