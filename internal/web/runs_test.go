@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mmrzaf/gitman/internal/auth"
 	"github.com/mmrzaf/gitman/internal/ci"
 	"github.com/mmrzaf/gitman/internal/git"
 	"github.com/mmrzaf/gitman/internal/postgres"
@@ -92,6 +93,127 @@ func TestRunActions(t *testing.T) {
 	resp, _ = b.do(http.MethodGet, "/storefront/runs/1/log?step=0", nil, nil)
 	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/plain") {
 		t.Fatalf("raw log: %d %q", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+}
+
+// TestRefusedRunShowsRuleErrorInDialog covers starting a run the ref's
+// rule cannot allow: the Runs page comes back with the Run dialog open,
+// the chosen ref still selected and the reason inline. Admins get a link
+// to add or edit the rule; others are told to ask an admin.
+func TestRefusedRunShowsRuleErrorInDialog(t *testing.T) {
+	database, store, b := setupWithStore(t)
+	ctx := context.Background()
+	signIn(t, database, b, "lead", true)
+	if resp, body := b.do(http.MethodPost, "/repos", url.Values{"name": {"demo"}}, nil); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("create repo: %d\n%s", resp.StatusCode, body)
+	}
+	repo := mustRepo(t, database, "demo")
+	barePath, err := store.Path(repo.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	work := t.TempDir()
+	runGit(t, work, "clone", "--quiet", barePath, ".")
+	writeFile(t, work, ci.FileName, []byte("image: docker:29-cli\ndocker: true\nsteps:\n  - name: build\n    run: docker build .\n"))
+	runGit(t, work, "add", "-A")
+	runGit(t, work, "commit", "--quiet", "-m", "Add Docker pipeline")
+	runGit(t, work, "push", "--quiet", "origin", "main")
+	runGit(t, work, "push", "--quiet", "origin", "main:refs/heads/develop")
+	syncRepoRefs(t, database, store, repo.ID)
+	saveRule := func(allowDocker bool) {
+		t.Helper()
+		if err := reposvc.NewService(database, store, "").SaveRule(ctx, repo.ID, reposvc.Rule{
+			Kind: git.KindBranch, Pattern: "main", PushPolicy: reposvc.PushEveryone, AllowDocker: allowDocker, AllowDeploy: true,
+		}, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saveRule(false)
+
+	// The picker marks what each ref's rule lacks.
+	resp, body := b.do(http.MethodGet, "/demo/runs", nil, nil)
+	expect(t, resp, body, http.StatusOK,
+		`<option value="refs/heads/main">main (default, no Docker)</option>`,
+		`<option value="refs/heads/develop">develop (no rule)</option>`)
+
+	// No rule matches develop: the dialog stays open with the reason and
+	// a link that opens a new rule for it, not yet allowing Docker.
+	resp, body = b.do(http.MethodPost, "/demo/runs", url.Values{"ref": {"refs/heads/develop"}}, nil)
+	expect(t, resp, body, http.StatusUnprocessableEntity,
+		`id="run-new" aria-labelledby="run-new-title" data-dialog open>`,
+		`role="alert"`,
+		"The pipeline uses Docker, but no rule matches branch develop, so Docker is not allowed.",
+		`<a href="/demo/settings?dialog=rule-new&amp;kind=branch&amp;pattern=develop&amp;tab=rules">Add a rule for branch “develop”</a>`,
+		`<option value="refs/heads/develop" selected>develop (no rule)</option>`)
+	if strings.Contains(body, "ERROR 422") {
+		t.Error("a refused run replaced the page with an error page")
+	}
+	resp, body = b.do(http.MethodGet, "/demo/settings?tab=rules&dialog=rule-new&kind=branch&pattern=develop", nil, nil)
+	expect(t, resp, body, http.StatusOK,
+		`id="rule-new" aria-labelledby="rule-new-title" data-dialog data-dialog-params="kind pattern" open>`,
+		`name="kind" value="branch" checked>`, `name="pattern" value="develop"`)
+	if strings.Contains(body, `name="allow_docker" checked`) {
+		t.Error("the prefilled rule came back allowing Docker before it was saved")
+	}
+
+	// A rule that exists but does not allow Docker links to editing it.
+	resp, body = b.do(http.MethodPost, "/demo/runs", url.Values{"ref": {"refs/heads/main"}}, nil)
+	expect(t, resp, body, http.StatusUnprocessableEntity,
+		`role="alert"`, "does not allow Docker.",
+		`<a href="/demo/settings?dialog=rule-edit&amp;kind=branch&amp;pattern=main&amp;tab=rules">Edit the rule for branch “main”</a>`,
+		`<option value="refs/heads/main" selected>main (default, no Docker)</option>`)
+
+	// Someone who cannot edit rules is told to ask an admin instead.
+	member := newBrowser(t, b.server)
+	signIn(t, database, member, "carol", false)
+	resp, body = member.do(http.MethodPost, "/demo/runs", url.Values{"ref": {"refs/heads/develop"}}, nil)
+	expect(t, resp, body, http.StatusUnprocessableEntity,
+		"Ask an admin to add a rule for branch “develop”, or choose another ref.")
+	if strings.Contains(body, "/demo/settings?") {
+		t.Error("a person who cannot edit rules was linked to the rule settings")
+	}
+
+	// A terminal asking JSON gets the same refusal as a JSON problem.
+	plain, _, err := auth.NewService(database).CreateToken(ctx, mustPerson(t, database, "lead").ID, "deploy-bot", auth.ScopeWrite, nil, []string{repo.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	terminal := &tokenClient{t: t, base: b.server.URL, username: "lead", token: plain}
+	resp, body = terminal.do(http.MethodPost, "/demo/runs", url.Values{"ref": {"refs/heads/develop"}}, nil)
+	if problem := expectProblem(t, resp, body, http.StatusUnprocessableEntity, "invalid"); !strings.Contains(problem.Message, "Run not started: The pipeline uses Docker") || !strings.Contains(problem.Message, "Add a rule for branch “develop”") {
+		t.Fatalf("refused run JSON message = %q", problem.Message)
+	}
+
+	var recorded int
+	if err := database.Pool.QueryRow(ctx, `SELECT count(*) FROM runs WHERE repo_id = $1`, repo.ID).Scan(&recorded); err != nil {
+		t.Fatal(err)
+	}
+	if recorded != 0 {
+		t.Fatalf("refused runs recorded %d runs", recorded)
+	}
+
+	// Run again on an existing run returns to the run with the reason,
+	// instead of a bare error page.
+	saveRule(true)
+	resp, body = b.do(http.MethodPost, "/demo/runs", url.Values{"ref": {"refs/heads/main"}}, nil)
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/demo/runs/1" {
+		t.Fatalf("run main with Docker allowed: %d %q\n%s", resp.StatusCode, resp.Header.Get("Location"), body)
+	}
+	saveRule(false)
+	resp, body = b.do(http.MethodPost, "/demo/runs/1/again", url.Values{}, nil)
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/demo/runs/1" {
+		t.Fatalf("refused run again: %d %q\n%s", resp.StatusCode, resp.Header.Get("Location"), body)
+	}
+	resp, body = b.do(http.MethodGet, "/demo/runs/1", nil, nil)
+	expect(t, resp, body, http.StatusOK,
+		"Run not started: The pipeline uses Docker",
+		"does not allow Docker.",
+		"Edit the rule for branch “main”, or choose another ref.")
+	if err := database.Pool.QueryRow(ctx, `SELECT count(*) FROM runs WHERE repo_id = $1`, repo.ID).Scan(&recorded); err != nil {
+		t.Fatal(err)
+	}
+	if recorded != 1 {
+		t.Fatalf("refused run again recorded %d runs, want 1", recorded)
 	}
 }
 

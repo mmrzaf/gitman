@@ -71,11 +71,26 @@ func TestPlanFailures(t *testing.T) {
 				Commit: commit, RefKind: git.KindBranch, RefName: "main",
 				Pipeline: []byte("image: docker:29-cli\ndocker: true\nsteps:\n  - name: b\n    run: docker build .\n"),
 			},
-			"no rule allows Docker for branch main",
+			"no rule matches branch main, so Docker is not allowed",
+		},
+		"docker not allowed by rule": {
+			CreateParams{
+				Commit: commit, RefKind: git.KindBranch, RefName: "main",
+				Decision: repo.Decision{CanPush: true, MatchedRule: &repo.Rule{Kind: git.KindBranch, Pattern: "main"}},
+				Pipeline: []byte("image: docker:29-cli\ndocker: true\nsteps:\n  - name: b\n    run: docker build .\n"),
+			},
+			`the rule for branch "main" does not allow Docker`,
 		},
 		"shipping not allowed": {
 			CreateParams{Commit: commit, RefKind: git.KindTag, RefName: "v1", Pipeline: []byte(shipping)},
-			`Tag v1 resolves to target "production", but no rule allows deployment from it.`,
+			`Tag v1 resolves to target "production", but no rule matches it, so deployment is not allowed.`,
+		},
+		"shipping not allowed by rule": {
+			CreateParams{
+				Commit: commit, RefKind: git.KindTag, RefName: "v1", Pipeline: []byte(shipping),
+				Decision: repo.Decision{CanPush: true, MatchedRule: &repo.Rule{Kind: git.KindTag, Pattern: "v*"}},
+			},
+			`Tag v1 resolves to target "production", but the rule for tag "v*" does not allow deployment from it.`,
 		},
 	}
 	for name, c := range cases {

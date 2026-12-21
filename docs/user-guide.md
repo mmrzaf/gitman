@@ -154,7 +154,9 @@ tag's commit, on a worker. It starts in one of three ways:
   page (pick the branch or tag; the default branch comes first), or the
   run button on its row of the Overview. It runs the ref's latest commit
   exactly as a push to it would, with its rule's target, secrets and
-  Docker.
+  Docker. The picker marks refs whose rule is missing or does not allow
+  Docker or deployment; a refused run says why and links admins to the
+  rule to add or edit.
 - **Again** — **Run again** on a run's page re-runs its commit for the
   same branch or tag, under that ref's rule. Run again on an older run
   is how you roll back.

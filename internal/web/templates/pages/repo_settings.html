@@ -220,7 +220,7 @@
   </div>
 </div>
 
-<dialog class="dialog dialog-wide" id="rule-new" aria-labelledby="rule-new-title" data-dialog{{if eq $d.Dialog "rule-new"}} open{{end}}>
+<dialog class="dialog dialog-wide" id="rule-new" aria-labelledby="rule-new-title" data-dialog data-dialog-params="kind pattern"{{if eq $d.Dialog "rule-new"}} open{{end}}>
   {{template "rule-form" (ruleFormModel "rule-new" "New rule" $d.RuleForm $d.People (printf "%s/rules" $base) (printf "%s?tab=rules" $base) false)}}
 </dialog>
 {{- with $d.EditForm}}

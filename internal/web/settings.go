@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/mmrzaf/gitman/internal/apperr"
@@ -198,11 +199,17 @@ func (a *App) repoSettings(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	state.Dialog = dialogFrom(r, "rule-new", "rule-edit", "secret-new", "secret-replace")
+	q := r.URL.Query()
+	if state.Dialog == "rule-new" {
+		kind, pattern := git.Kind(q.Get("kind")), strings.TrimSpace(q.Get("pattern"))
+		if (kind == git.KindBranch || kind == git.KindTag) && pattern != "" {
+			state.RuleForm = newForm(url.Values{"kind": {string(kind)}, "pattern": {pattern}})
+		}
+	}
 	data, err := a.repoSettingsData(r, repo, state)
 	if err != nil {
 		return err
 	}
-	q := r.URL.Query()
 	switch data.Dialog {
 	case "rule-edit":
 		data.Dialog = ""

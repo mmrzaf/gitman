@@ -3,24 +3,27 @@
 <div class="page">
 <h1 class="visually-hidden" id="runs-title">Runs of {{$repo.Name}}</h1>
 {{template "region-runs-runs" .}}
-{{- if $d.Runnable}}
+{{- if or $d.Runnable $d.RunError}}
 <dialog class="dialog" id="run-new" aria-labelledby="run-new-title" data-dialog{{if eq $d.Dialog "run-new"}} open{{end}}>
   <form method="post" action="/{{$repo.Name}}/runs" class="form">
     <header class="dialog-header"><h2 class="dialog-title" id="run-new-title">Run the pipeline</h2>{{template "dialog-close" (printf "/%s/runs" $repo.Name)}}</header>
     <div class="dialog-body">
+      {{- with $d.RunError}}
+      <p class="form-error" role="alert">{{template "icon" "warning"}}<span>{{.Reason}} {{if .ActionURL}}<a href="{{.ActionURL}}">{{.Action}}</a>{{else}}{{.Action}}{{end}}, or choose another ref.</span></p>
+      {{- end}}
       <div class="field ref-field" data-ref-field>
         <label class="field-label" for="f-run-ref">Branch or tag</label>
         <span class="select-wrap">
           <select class="select" id="f-run-ref" name="ref" aria-describedby="f-run-ref-hint" autofocus>
             <optgroup label="Branches">
-              {{- range $d.Runnable}}{{if eq .Kind "branch"}}<option value="{{.FullName}}">{{.Name}}{{if .IsDefault}} (default){{end}}</option>{{end}}{{end}}
+              {{- range $d.Runnable}}{{if eq .Kind "branch"}}<option value="{{.FullName}}"{{if eq .FullName $d.RunRef}} selected{{end}}>{{.Label}}</option>{{end}}{{end}}
             </optgroup>
             <optgroup label="Tags">
-              {{- range $d.Runnable}}{{if eq .Kind "tag"}}<option value="{{.FullName}}">{{.Name}}</option>{{end}}{{end}}
+              {{- range $d.Runnable}}{{if eq .Kind "tag"}}<option value="{{.FullName}}"{{if eq .FullName $d.RunRef}} selected{{end}}>{{.Label}}</option>{{end}}{{end}}
             </optgroup>
           </select>
         </span>
-        <p class="field-hint" id="f-run-ref-hint">Runs its latest commit with the rule for this ref. A ref with no matching rule cannot use Docker, secrets or deployments.</p>
+        <p class="field-hint" id="f-run-ref-hint">Runs its latest commit with the rule for this ref. A pipeline that uses Docker or deploys needs a rule that allows it.</p>
       </div>
     </div>
     <footer class="dialog-footer"><button type="button" class="btn js-only" data-dialog-close>Cancel</button><button type="submit" class="btn btn-primary">Start run</button></footer>

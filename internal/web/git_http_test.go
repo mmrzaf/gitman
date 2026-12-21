@@ -67,7 +67,8 @@ func setupGitHTTP(t *testing.T) *gitHTTPEnv {
 	}
 	database := pgtest.Open(t)
 	dataDir := t.TempDir()
-	cfg := &config.Config{Retention: config.DefaultRetention(),
+	cfg := &config.Config{
+		Retention:   config.DefaultRetention(),
 		DatabaseURL: database.Pool.Config().ConnString(),
 		DataDir:     dataDir,
 		PublicURL:   "https://git.example.com",
@@ -395,7 +396,7 @@ steps:
 	// allows it, and says why.
 	e.commit(".gitman.yml", "image: docker:29-cli\ndocker: true\nsteps:\n  - name: build\n    run: docker build .\n")
 	out = e.mustGit(e.work, "push", "origin", "HEAD:docker/x")
-	if !strings.Contains(out, "failed before starting") || !strings.Contains(out, "no rule allows Docker") {
+	if !strings.Contains(out, "failed before starting") || !strings.Contains(out, "does not allow Docker") {
 		t.Fatalf("expected a failed-at-creation run:\n%s", out)
 	}
 
@@ -625,9 +626,9 @@ func TestRunABranchByHand(t *testing.T) {
 	}
 
 	resp, body = lead.do(http.MethodGet, "/demo/runs", nil, nil)
-	expect(t, resp, body, http.StatusOK, `id="run-new"`, `<option value="refs/heads/main">main (default)</option>`, `<option value="refs/heads/develop">develop</option>`)
+	expect(t, resp, body, http.StatusOK, `id="run-new"`, `<option value="refs/heads/main">main (default, no Docker)</option>`, `<option value="refs/heads/develop">develop (no rule)</option>`)
 	resp, body = member.do(http.MethodGet, "/demo/runs", nil, nil)
-	expect(t, resp, body, http.StatusOK, `<option value="refs/heads/develop">develop</option>`)
+	expect(t, resp, body, http.StatusOK, `<option value="refs/heads/develop">develop (no rule)</option>`)
 	if strings.Contains(body, `value="refs/heads/main"`) {
 		t.Error("a member who may not push to main is offered to run it")
 	}
