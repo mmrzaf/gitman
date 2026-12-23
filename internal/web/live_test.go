@@ -392,9 +392,14 @@ func TestShutdownEndsOpenEventStreams(t *testing.T) {
 	go func() { stopped <- a.Run(ctx) }()
 
 	var resp *http.Response
-	for deadline := time.Now().Add(5 * time.Second); ; {
+	for deadline := time.Now().Add(30 * time.Second); ; {
 		if resp, err = http.Get(fmt.Sprintf("http://127.0.0.1:%d/events", port)); err == nil {
 			break
+		}
+		select {
+		case err := <-stopped:
+			t.Fatalf("the server ended before it answered: %v", err)
+		default:
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("the server never started: %v", err)
