@@ -54,7 +54,7 @@
         {{- if .Data.Repos}}
         {{$run := .Data.HasRun}}
         <div class="table-scroll">
-          <table class="table table-cards table-rich home-repos">
+          <table class="table table-cards table-compact table-rich home-repos">
             <thead><tr>
               <th scope="col">Repository</th>
               <th scope="col">Latest on the default branch</th>
@@ -69,7 +69,7 @@
                     {{with .Description}}<span class="muted repo-description" title="{{.}}">{{.}}</span>{{end}}
                   </span>
                 </div></th>
-                <td data-label="Latest on the default branch" class="cell-truncate"><div class="table-cell">
+                <td data-label="Latest on the default branch" class="cell-truncate cell-plain"><div class="table-cell">
                   {{- if .Head}}
                   {{$name := .Name}}
                   <span class="cell-stack">
@@ -79,10 +79,10 @@
                   {{- else}}<span class="muted">Nothing pushed yet</span>{{end}}
                 </div></td>
                 {{- if $run}}
-                <td data-label="Run" class="cell-shrink home-run"><div class="table-cell">
+                <td data-label="Run" class="cell-shrink cell-plain home-run{{if not (or .Run .Running)}} cell-none{{end}}"><div class="table-cell">
                   {{- $name := .Name}}
 
-                  {{with .Run}}<span class="cell-stack"><a class="run-ref" href="/{{$name}}/runs/{{.Number}}">{{template "status" .Status}}<span>#{{.Number}}</span></a><span class="muted run-origin">{{.RefKind}} {{.RefName}}</span></span>{{else}}<span class="muted">—<span class="visually-hidden"> No runs yet</span></span>{{end}}
+                  {{with .Run}}<span class="cell-stack"><a class="run-ref" href="/{{$name}}/runs/{{.Number}}">{{template "status" .Status}}<span>#{{.Number}}</span></a><span class="muted run-origin" title="{{.RefKind}} {{.RefName}}">{{.RefKind}} {{.RefName}}</span></span>{{else}}<span class="muted">—<span class="visually-hidden"> No runs yet</span></span>{{end}}
                   {{$headRun := .Run}}{{range .Running}}{{if or (not $headRun) (ne .ID $headRun.ID)}}<div class="cluster"><span class="muted">In progress: {{.RefKind}} {{.RefName}}</span><a class="run-ref" href="/{{$name}}/runs/{{.Number}}">{{template "status" .Status}}<span>#{{.Number}}</span></a></div>{{end}}{{end}}
                 </div></td>
                 {{- end}}

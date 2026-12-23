@@ -69,7 +69,7 @@ func loadViews(assets *assets) (*views, error) {
 		"targetURL":   targetURL,
 		"statuses":    func() []ci.Status { return ci.Statuses },
 		"targetModel": targetModel, "deployAgainModel": deployAgainModel,
-		"capitalize": capitalize, "fullRef": git.FullName,
+		"capitalize": capitalize, "deviceName": deviceName, "fullRef": git.FullName,
 		"anyRun":      anyRun,
 		"anyDeployed": anyDeployed,
 		"anyRan":      anyRan,
