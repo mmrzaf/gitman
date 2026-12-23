@@ -533,11 +533,11 @@ func TestWaitSurvivesAStreamThatDrops(t *testing.T) {
 	done := e.start(context.Background(), "wait")
 	waitFor(t, func() bool { return e.listener.opened() > 0 })
 	e.listener.cut()
+	// The run is worked only once the stream is back: a read cut off with it
+	// is asked again by itself, and would otherwise see the run finished.
+	waitFor(t, func() bool { return e.listener.opened() > 1 })
 	e.work()
 	expectExit(t, e.await(done), exitPassed, "#1 passed    deploy", "Run #1 passed")
-	if opened := e.listener.opened(); opened < 2 {
-		t.Fatalf("the event stream was opened %d times; it never reconnected", opened)
-	}
 }
 
 func waitFor(t *testing.T, ok func() bool) {
