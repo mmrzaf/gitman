@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -66,26 +67,41 @@ func (s *Service) ImageFacts(ctx context.Context) (*ImageFacts, error) {
 		if err != nil {
 			return nil, err
 		}
-		versions := map[string]map[string]bool{}
-		for _, deployment := range deployments {
-			if versions[deployment.RepoID] == nil {
-				versions[deployment.RepoID] = map[string]bool{}
-			}
-			versions[deployment.RepoID][deployment.Version] = true
+		// What a rollback would return to is kept as well as what is live:
+		// without its images, going back means building it again.
+		previous, err := selectPreviousDeployments(ctx, s.db.Q, ids)
+		if err != nil {
+			return nil, err
 		}
+		live, rollback := versionsByRepo(deployments), versionsByRepo(previous)
 		for repository, built := range facts.Built {
-			mapped := map[string]bool{}
-			for _, repoID := range built.repoIDs {
-				for version := range versions[repoID] {
-					mapped[version] = true
-				}
-			}
-			built.Deployments = sortedKeys(mapped)
+			built.Deployments = versionsOf(live, built.repoIDs)
+			built.Previous = versionsOf(rollback, built.repoIDs)
 			built.repoIDs = nil
 			facts.Built[repository] = built
 		}
 	}
 	return facts, nil
+}
+
+func versionsByRepo(deployments []Deployment) map[string][]string {
+	versions := map[string][]string{}
+	for _, d := range deployments {
+		versions[d.RepoID] = appendUnique(versions[d.RepoID], d.Version)
+	}
+	return versions
+}
+
+// versionsOf merges the versions of several repositories, sorted.
+func versionsOf(byRepo map[string][]string, repoIDs []string) []string {
+	var merged []string
+	for _, repoID := range repoIDs {
+		for _, version := range byRepo[repoID] {
+			merged = appendUnique(merged, version)
+		}
+	}
+	slices.Sort(merged)
+	return merged
 }
 
 // PublishInventory replaces a host's image inventory in place, with the policy

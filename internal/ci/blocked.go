@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/mmrzaf/gitman/internal/postgres"
 )
@@ -24,6 +25,9 @@ const (
 	BlockUnhealthy BlockKind = "unhealthy"
 	// BlockMissingImages: ready workers exist, none has every required image.
 	BlockMissingImages BlockKind = "missing_images"
+	// BlockOperation: an unfinished repository operation holds the run's
+	// repository, and no run of it is claimed until that is recovered.
+	BlockOperation BlockKind = "operation"
 )
 
 // Blocker explains why a queued run is not starting. A run that is merely
@@ -54,6 +58,31 @@ func (b Blocker) Message() string {
 	case BlockMissingImages:
 		return "No ready worker has the required " + plural(len(b.Missing), "image") + " " + strings.Join(b.Missing, ", ") +
 			". Make " + pluralPronoun(len(b.Missing)) + " available on a worker host to start the run."
+	case BlockOperation:
+		return "This repository has an unfinished operation. The run starts when it is recovered; an admin can see it on Operations."
+	}
+	return ""
+}
+
+// cause is Message for afterwards: what held a run that has since started,
+// as a clause that follows how long it waited.
+func (b Blocker) cause() string {
+	switch b.Kind {
+	case BlockMaintenance:
+		return "the instance was in maintenance mode"
+	case BlockNoWorkers:
+		return "no worker had registered"
+	case BlockOffline:
+		return "every worker was stopped or not responding"
+	case BlockUnhealthy:
+		if b.Detail != "" {
+			return "the worker was not ready (" + b.Detail + ")"
+		}
+		return "the worker was not ready"
+	case BlockMissingImages:
+		return "no ready worker had the required " + plural(len(b.Missing), "image") + " " + strings.Join(b.Missing, ", ")
+	case BlockOperation:
+		return "the repository had an unfinished operation"
 	}
 	return ""
 }
@@ -146,19 +175,65 @@ func absentImages(need, have []string) []string {
 // moment, so that is nil too, not an error.
 func (s *Service) QueuedBlock(ctx context.Context, runID string) (*Blocker, error) {
 	var required []string
-	var maintenance bool
-	err := s.db.Q.QueryRow(ctx, `SELECT required_images, (SELECT maintenance FROM instance) FROM runs WHERE id = $1 AND status = 'queued'`, runID).Scan(&required, &maintenance)
+	var maintenance, held bool
+	err := s.db.Q.QueryRow(ctx, `SELECT required_images, (SELECT maintenance FROM instance), `+heldByOperation+` FROM runs WHERE id = $1 AND status = 'queued'`, runID).Scan(&required, &maintenance, &held)
 	if errors.Is(postgres.NormalizeNotFound(err), postgres.ErrNotFound) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	if held && !maintenance {
+		return &Blocker{Kind: BlockOperation}, nil
+	}
 	workers, err := selectWorkers(ctx, s.db.Q)
 	if err != nil {
 		return nil, err
 	}
 	return classifyBlock(required, workers, maintenance), nil
+}
+
+// heldByOperation reports whether an unfinished operation holds a run's
+// repository, which keeps its runs from being claimed.
+const heldByOperation = `EXISTS(SELECT 1 FROM repository_operations o WHERE o.repo_id = runs.repo_id AND o.completed_at IS NULL)`
+
+const (
+	// waitNoticedAfter is how long a run is queued before what holds it is
+	// recorded: every run waits a moment for its claim.
+	waitNoticedAfter = 10 * time.Second
+	waitForTurn      = "every ready worker was busy"
+)
+
+// RecordWaitReasons notes on each queued run what is holding it now, for
+// its page to say once it has started. Something that needs a person, such
+// as a missing image, is not replaced by the ordinary wait for a turn that
+// may follow it.
+func (s *Service) RecordWaitReasons(ctx context.Context) error {
+	ctx, stop := context.WithTimeout(ctx, 10*time.Second)
+	defer stop()
+	reasons := map[string][]string{}
+	err := s.eachQueuedBlock(ctx, s.db.Q, nil, func(runID string, b *Blocker) error {
+		reason := waitForTurn
+		if b != nil {
+			reason = truncateReason(b.cause())
+		}
+		reasons[reason] = append(reasons[reason], runID)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	for reason, runIDs := range reasons {
+		if _, err := s.db.Q.Exec(ctx, `
+			UPDATE runs SET wait_reason = $2
+			WHERE id = ANY($1) AND status = 'queued' AND wait_reason <> $2
+			  AND queued_at < now() - make_interval(secs => $3)
+			  AND ($2 <> $4 OR wait_reason = '')
+		`, runIDs, reason, waitNoticedAfter.Seconds(), waitForTurn); err != nil {
+			return fmt.Errorf("record why runs wait: %w", err)
+		}
+	}
+	return nil
 }
 
 // BlockGroup is a group of queued runs waiting for the same reason.
@@ -244,7 +319,7 @@ func (s *Service) eachQueuedBlock(ctx context.Context, q postgres.Querier, repoI
 		return err
 	}
 	rows, err := q.Query(ctx, `
-		SELECT id, required_images FROM runs
+		SELECT id, required_images, `+heldByOperation+` FROM runs
 		WHERE status = 'queued' AND ($1::text[] IS NULL OR repo_id = ANY($1))
 		ORDER BY queued_at, id LIMIT 1000`, repoIDs)
 	if err != nil {
@@ -253,11 +328,12 @@ func (s *Service) eachQueuedBlock(ctx context.Context, q postgres.Querier, repoI
 	type queued struct {
 		id       string
 		required []string
+		held     bool
 	}
 	var runs []queued
 	for rows.Next() {
 		var r queued
-		if err := rows.Scan(&r.id, &r.required); err != nil {
+		if err := rows.Scan(&r.id, &r.required, &r.held); err != nil {
 			rows.Close()
 			return err
 		}
@@ -268,7 +344,11 @@ func (s *Service) eachQueuedBlock(ctx context.Context, q postgres.Querier, repoI
 		return err
 	}
 	for _, r := range runs {
-		if err := fn(r.id, classifyBlock(r.required, workers, maintenance)); err != nil {
+		block := classifyBlock(r.required, workers, maintenance)
+		if r.held && !maintenance {
+			block = &Blocker{Kind: BlockOperation}
+		}
+		if err := fn(r.id, block); err != nil {
 			return err
 		}
 	}

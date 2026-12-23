@@ -76,6 +76,33 @@ func (s *Service) LiveForRepos(ctx context.Context, repoIDs []string) ([]Deploym
 	return selectLiveDeploymentsForRepos(ctx, s.db.Q, repoIDs)
 }
 
+// DeploymentsOfTarget returns up to limit of a target's deployments,
+// newest first, after the first skip of them.
+func (s *Service) DeploymentsOfTarget(ctx context.Context, repoID, target string, skip, limit int) ([]Deployment, error) {
+	return selectDeploymentsOfTarget(ctx, s.db.Q, repoID, target, skip, limit)
+}
+
+// Deployment returns one deployment of a repository, or
+// postgres.ErrNotFound.
+func (s *Service) Deployment(ctx context.Context, repoID, deploymentID string) (Deployment, error) {
+	return selectDeployment(ctx, s.db.Q, repoID, deploymentID)
+}
+
+// PreviousForRepo returns, by target, the deployment a rollback of a
+// repository's live one would return to. A target with nothing sound to
+// return to is left out.
+func (s *Service) PreviousForRepo(ctx context.Context, repoID string) (map[string]Deployment, error) {
+	previous, err := selectPreviousDeployments(ctx, s.db.Q, []string{repoID})
+	if err != nil {
+		return nil, err
+	}
+	byTarget := make(map[string]Deployment, len(previous))
+	for _, d := range previous {
+		byTarget[d.Target] = d
+	}
+	return byTarget, nil
+}
+
 // LatestDeploymentPerRef returns, for a repository, the most recent
 // deployment made by a run on each of its refs — what a branch or tag
 // last shipped — keyed by "<kind>/<name>". A deployment whose run has
@@ -225,6 +252,9 @@ func (s *Service) ClaimNext(ctx context.Context, workerID string, defaultTimeout
 		return nil, err
 	}
 	var claim *Claim
+	if err := s.db.Tx(ctx, func(tx postgres.Tx) error { return cancelSupersededDeploys(ctx, tx) }); err != nil {
+		return nil, err
+	}
 	err = s.db.Tx(ctx, func(tx postgres.Tx) error {
 		var err error
 		if claim, err = claimNextRun(ctx, tx, workerID, token.Hash(plain), defaultTimeout, images); err != nil {
@@ -479,9 +509,13 @@ const pruneBatch = 500
 // is kept, so a ref's last result never disappears, and deployment
 // records are never deleted.
 func (s *Service) PruneRuns(ctx context.Context, before time.Time) (int64, error) {
+	kept, err := selectKeptRuns(ctx, s.db.Q)
+	if err != nil {
+		return 0, err
+	}
 	var total int64
 	for {
-		n, err := deleteOldRuns(ctx, s.db.Q, before, pruneBatch)
+		n, err := deleteOldRuns(ctx, s.db.Q, before, kept, pruneBatch)
 		total += n
 		if err != nil || n < pruneBatch {
 			return total, err
