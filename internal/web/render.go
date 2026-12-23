@@ -66,6 +66,10 @@ func loadViews(assets *assets) (*views, error) {
 		"archiveURL":  archiveURL,
 		"ownVersion":  ownVersion,
 		"compareURL":  compareURL,
+		"targetURL":   targetURL,
+		"statuses":    func() []ci.Status { return ci.Statuses },
+		"targetModel": targetModel, "deployAgainModel": deployAgainModel,
+		"capitalize": capitalize, "fullRef": git.FullName,
 		"anyRun":      anyRun,
 		"anyDeployed": anyDeployed,
 		"anyRan":      anyRan,
@@ -272,14 +276,23 @@ func failForm(f *form, field string, err error) bool {
 	return true
 }
 
+// capitalize gives a word or a sentence its capital letter.
+func capitalize(v any) string {
+	s := fmt.Sprint(v)
+	r, size := utf8.DecodeRuneInString(s)
+	if size == 0 {
+		return s
+	}
+	return string(unicode.ToUpper(r)) + s[size:]
+}
+
 // sentence makes a validation message read as a sentence on a page:
 // capitalized, and ending in a full stop.
 func sentence(s string) string {
 	if s == "" {
 		return s
 	}
-	r, size := utf8.DecodeRuneInString(s)
-	s = string(unicode.ToUpper(r)) + s[size:]
+	s = capitalize(s)
 	if !strings.HasSuffix(s, ".") && !strings.HasSuffix(s, "?") && !strings.HasSuffix(s, "!") {
 		s += "."
 	}

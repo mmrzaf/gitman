@@ -142,16 +142,18 @@ func selectInProgressForRepos(ctx context.Context, q postgres.Querier, repoIDs [
 	return result, rows.Err()
 }
 
-func selectRunsForRepo(ctx context.Context, q postgres.Querier, repoID, commit string, before int64, limit int) ([]Summary, error) {
+func selectRunsForRepo(ctx context.Context, q postgres.Querier, repoID string, f RunFilter, before int64, limit int) ([]Summary, error) {
 	rows, err := q.Query(ctx, `
 		SELECT `+summaryColumns+`
 		FROM runs r
 		JOIN repos ON repos.id = r.repo_id
 		LEFT JOIN people p ON p.id = r.triggered_by
 		WHERE r.repo_id = $1 AND ($2 = 0 OR r.number < $2) AND ($4 = '' OR r.commit_hash = $4)
+		  AND ($5 = '' OR r.status = $5) AND ($6 = '' OR r.ref_kind = $6) AND ($7 = '' OR r.ref_name = $7)
+		  AND ($8 = '' OR r.target = $8)
 		ORDER BY r.number DESC
 		LIMIT $3
-	`, repoID, before, limit, commit)
+	`, repoID, before, limit, f.Commit, string(f.Status), string(f.RefKind), f.RefName, f.Target)
 	if err != nil {
 		return nil, fmt.Errorf("list runs for %s: %w", repoID, err)
 	}
@@ -165,6 +167,18 @@ func selectRunsForRepo(ctx context.Context, q postgres.Querier, repoID, commit s
 		result = append(result, s)
 	}
 	return result, rows.Err()
+}
+
+func selectRunTargets(ctx context.Context, q postgres.Querier, repoID string) ([]string, error) {
+	rows, err := q.Query(ctx, `SELECT DISTINCT target FROM runs WHERE repo_id = $1 AND target <> '' ORDER BY target`, repoID)
+	if err != nil {
+		return nil, fmt.Errorf("list targets: %w", err)
+	}
+	targets, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("list targets: %w", err)
+	}
+	return targets, nil
 }
 
 // refKey identifies one branch or tag within a repository, for keying a

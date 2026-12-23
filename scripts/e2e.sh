@@ -72,9 +72,9 @@ grep -q 'status-lg is-passed' <<<"$page" || { echo "$page" | sed -n '/run-header
 curl -s -b "$JAR" "$BASE/demo/runs/1/log?step=2" | tee "$RUN/ship.log"
 grep -q "shipping .* to staging" "$RUN/ship.log" || fail "ship step output missing"
 repo_page=$(curl -s -b "$JAR" "$BASE/demo")
-grep -q '<th scope="row" class="table-rowheader"><div class="table-cell">staging</div></th>' <<<"$repo_page" || fail "deployment not shown on the repository page"
+grep -q '<a href="/demo/deployments?target=staging">staging</a>' <<<"$repo_page" || fail "deployment not shown on the repository page"
 grep -q 'vs branch main' <<<"$repo_page" || fail "deployment source branch not shown on repository overview"
-curl -s -b "$JAR" "$BASE/" | grep -q '<td data-label="Target"><div class="table-cell">staging</div></td>' || fail "deployment not shown on Home"
+curl -s -b "$JAR" "$BASE/" | grep -q '<a href="/demo/deployments?target=staging">staging</a>' || fail "deployment not shown on Home"
 curl -s -b "$JAR" "$BASE/" | grep -q 'vs branch main' || fail "deployment source branch not shown on Home"
 curl -s -b "$JAR" "$BASE/demo/runs/1" | grep -q '<dt>version</dt>' || fail "summary missing"
 

@@ -72,6 +72,7 @@
       <a class="repobar-link" href="/{{.Repo.Name}}/activity"{{if eq .Section "activity"}} aria-current="page"{{end}}>{{template "icon" "history"}}Activity</a>
       <a class="repobar-link" href="/{{.Repo.Name}}/commits"{{if eq .Section "commits"}} aria-current="page"{{end}}>{{template "icon" "commit"}}Commits</a>
       <a class="repobar-link" href="/{{.Repo.Name}}/runs"{{if eq .Section "runs"}} aria-current="page"{{end}}>{{template "icon" "play"}}Runs</a>
+      <a class="repobar-link" href="/{{.Repo.Name}}/deployments"{{if eq .Section "deployments"}} aria-current="page"{{end}}>{{template "icon" "ship"}}Deployments</a>
       {{- if $.Person.IsAdmin}}
       <a class="repobar-link" href="/{{.Repo.Name}}/settings"{{if eq .Section "settings"}} aria-current="page"{{end}}>{{template "icon" "settings"}}Settings</a>
       {{- end}}

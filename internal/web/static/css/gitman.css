@@ -715,6 +715,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
   white-space: nowrap;
 }
 .chip-accent { border-color: var(--accent-border); background: var(--accent-bg); color: var(--accent); }
+.chip-failed { border-color: var(--failed-border); background: var(--failed-bg); color: var(--failed); }
+a.chip-failed:hover { color: var(--danger-hover); }
+.chip .icon { width: 13px; height: 13px; }
 .chip-warning { border-color: var(--queued-border); background: var(--queued-bg); color: var(--queued); }
 
 .ref {
@@ -1299,6 +1302,8 @@ time { white-space: nowrap; }
 
 /* ---- Lists of repositories and deployments ------------------------ */
 
+.deployed-summary { font-size: var(--text-sm); }
+
 .cell-stack { display: grid; gap: 2px; min-width: 0; }
 .cell-stack > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .repo-cell > a { font-weight: var(--weight-bold); }
@@ -1316,6 +1321,7 @@ time { white-space: nowrap; }
 .attention-item { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: var(--sp-2); align-items: baseline; padding: var(--sp-2) var(--sp-4); border-bottom: 1px solid var(--border); font-size: var(--text-sm); }
 .attention-item:last-child { border-bottom: 0; }
 .attention-item > .icon { align-self: center; color: var(--muted); }
+.attention-item > .icon-failed { color: var(--failed); }
 .attention-item > a, .attention-item > span:not(.icon) { min-width: 0; overflow-wrap: anywhere; }
 .attention-dismiss { border: 0; background: none; color: var(--muted); font: inherit; font-size: var(--text-xs); padding: 2px var(--sp-1); cursor: pointer; border-radius: var(--radius-sm); }
 .attention-dismiss:hover, .attention-dismiss:focus-visible { color: var(--text); background: var(--surface-hover); }
@@ -1399,12 +1405,17 @@ h1.path { font-size: var(--text-xl); letter-spacing: -0.01em; }
 .toolbar-spacer { flex: 1; }
 .ref-picker { display: flex; gap: var(--sp-2); align-items: center; min-width: 0; max-width: 100%; }
 .ref-picker .select-wrap { min-width: 0; }
-.commit-picker { align-items: flex-end; gap: var(--sp-3); padding: var(--sp-3); border-bottom: 0; border-radius: var(--radius-lg); }
+/* A form whose choices decide what the page below it lists. */
+.commit-picker, .run-filter { align-items: flex-end; gap: var(--sp-3); padding: var(--sp-3); border-bottom: 0; border-radius: var(--radius-lg); }
+.run-filter .field { flex: 0 1 180px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.run-filter .ref-field { flex: 1 1 240px; max-width: 420px; }
+.run-filter .select-wrap, .run-filter .select { width: 100%; }
 .commit-picker .field { flex: 1 1 220px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .commit-picker .input { font-family: var(--font-mono); font-size: var(--text-mono); }
 .ref-button { display: flex; width: 100%; justify-content: flex-start; gap: var(--sp-2); font-family: var(--font-mono); font-size: var(--text-mono); }
-.ref-button .ref-button-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
-.ref-button .ref-button-name.muted { font-family: var(--font-sans); }
+.ref-button .ref-button-name { flex: 1; min-width: 0; overflow: hidden; line-height: var(--leading); text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.ref-button .ref-button-name.muted { font-family: var(--font-sans); font-size: var(--text-md); font-weight: 400; color: var(--text); }
+.ref-button-icon:empty { display: none; }
 [data-swap-region][aria-busy="true"] { cursor: progress; }
 .compare-summary { margin: 0; overflow-wrap: anywhere; }
 .tab-diffstat { margin-left: var(--sp-1); }
@@ -1504,7 +1515,8 @@ h1.path { font-size: var(--text-xl); letter-spacing: -0.01em; }
 .run-heading { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
 .run-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); color: var(--muted); }
 .run-facts > * { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; max-width: 100%; }
-.run-facts .icon { color: var(--muted); }
+.run-facts > * > .icon { flex: none; color: var(--muted); }
+.run-facts > * > span:not(.icon) { min-width: 0; overflow-wrap: anywhere; }
 .run-reason { margin-top: var(--sp-1); overflow-wrap: anywhere; }
 
 .run-layout {

@@ -373,7 +373,7 @@ func TestHomeBoard(t *testing.T) {
 	resp, body := b.do(http.MethodGet, "/", nil, nil)
 	// One column per target anything has shipped to; a repository that
 	// has shipped nothing there says so.
-	expect(t, resp, body, http.StatusOK, "storefront", "3f2a91cb1de0", "<span>#7</span>", "2 h ago", "buildbase", `>staging</div></td>`)
+	expect(t, resp, body, http.StatusOK, "storefront", "3f2a91cb1de0", "<span>#7</span>", "2 h ago", "buildbase", `>staging</a>`)
 	if !strings.Contains(body, `class="brand" href="/" aria-label="Gitman home"`) ||
 		!strings.Contains(body, `class="menu-item" href="/people"`) || strings.Contains(body, `class="topbar-link"`) {
 		t.Error("the logo must link home and People must be in the admin account menu")

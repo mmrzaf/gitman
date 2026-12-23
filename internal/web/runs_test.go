@@ -423,7 +423,7 @@ func TestRunsTableShowsCommitDurationWhoAndTarget(t *testing.T) {
 
 	resp, body := b.do(http.MethodGet, "/storefront/runs", nil, nil)
 	expect(t, resp, body, http.StatusOK,
-		`<th scope="col">Commit</th>`, `<th scope="col">Started by</th>`, `<th scope="col">Took</th>`, `<th scope="col">Deployment</th>`)
+		`<th scope="col">Commit</th>`, `<th scope="col">Started by</th>`, `>Took</th>`, `<th scope="col">Deployed to</th>`)
 
 	// One row per run, by number, each read as the cells of its own row.
 	row := func(n int) string {

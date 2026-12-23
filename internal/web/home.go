@@ -43,17 +43,10 @@ type homeRepo struct {
 	Running []ci.Summary
 }
 
-// homeDeployment is what is live on one target of one repository, compared
-// with the ref that produced the deployment.
+// homeDeployment is what is live on one target of one repository.
 type homeDeployment struct {
-	Comparison commitComparison
-	Repo       string
-	Target     string
-	Live       ci.Deployment
-	// Behind is how many commits the deployment's source ref has that this
-	// target lacks. A removed source ref has no comparison.
-	Behind   int
-	SinceURL string
+	Repo string
+	View targetView
 }
 
 // attention is one thing on Home that wants a look: what, and where to go.
@@ -179,6 +172,8 @@ func (a *App) buildHomeData(r *http.Request, createForm *form) (homePage, error)
 		if total > 0 {
 			text := fmt.Sprintf("%d queued run%s cannot start.", total, plural(total))
 			switch {
+			case blocked[ci.BlockOperation] > 0:
+				text += " A repository has an unfinished operation."
 			case blocked[ci.BlockMaintenance] > 0:
 				text += " The instance is in maintenance mode."
 			case blocked[ci.BlockMissingImages] > 0:
@@ -202,6 +197,9 @@ func (a *App) buildHomeData(r *http.Request, createForm *form) (homePage, error)
 			item := attention{Key: "queued:" + strings.Join(queuedIDs, ","), Icon: "queued", Text: text}
 			if person.IsAdmin {
 				item.URL = "/workers"
+				if blocked[ci.BlockOperation] > 0 {
+					item.URL = "/operations"
+				}
 			}
 			items = append(items, item)
 		}
@@ -221,12 +219,13 @@ func (a *App) buildHomeData(r *http.Request, createForm *form) (homePage, error)
 			return homePage{}, err
 		}
 	}
-	var failed, behind []attention
+	var unsound, failed, behind []attention
 	for _, repo := range all {
 		row := homeRepo{Name: repo.Name, Description: repo.Description, DefaultBranch: repo.DefaultBranch, Running: running[repo.Name]}
 		if run, ok := latestRuns[repo.ID]; ok {
 			row.Run = &run
-			if run.Status == ci.StatusFailed {
+			// A run that failed after deploying is told by its deployment.
+			if run.Status == ci.StatusFailed && !toldByDeployment(byRepo[repo.ID], run.Number) {
 				failed = append(failed, attention{
 					Key: "run:" + run.ID, Icon: "failed", URL: runPath(repo.Name, run.Number),
 					Text: fmt.Sprintf("%s: run #%d of %s %s failed.", repo.Name, run.Number, run.RefKind, run.RefName),
@@ -256,21 +255,20 @@ func (a *App) buildHomeData(r *http.Request, createForm *form) (homePage, error)
 			continue
 		}
 		comparisons := compareDeploymentTargets(ctx, gitRepo, sourceRefs[repo.ID], byRepo[repo.ID])
-		for _, d := range byRepo[repo.ID] {
-			dep := homeDeployment{Repo: repo.Name, Target: d.Target, Live: d, Comparison: comparisons[d.Target]}
-			if d.FollowsName != "" && dep.Comparison.State != "unknown" && dep.Comparison.State != "equal" {
-				dep.SinceURL = compareURL(repo.Name, d.Commit, d.FollowsName)
+		for _, view := range targetViews(repo.Name, byRepo[repo.ID], comparisons) {
+			if item := deploymentAttention(repo, view); item != nil {
+				unsound = append(unsound, *item)
 			}
-			dep.Behind = dep.Comparison.Ahead
-			if dep.Behind > 0 {
+			if n := view.Comparison.Ahead; n > 0 {
 				behind = append(behind, attention{
-					Key: fmt.Sprintf("deploy:%s:%s:%s", repo.ID, d.Target, d.Commit), Icon: "compare", URL: dep.SinceURL,
-					Text: fmt.Sprintf("%s: %s is %d commit%s behind %s %s.", repo.Name, d.Target, dep.Behind, plural(dep.Behind), d.FollowsKind, d.FollowsName),
+					Key: fmt.Sprintf("deploy:%s:%s:%s", repo.ID, view.Target, view.Commit), Icon: "compare", URL: view.SinceURL,
+					Text: fmt.Sprintf("%s: %s is %d commit%s behind %s %s.", repo.Name, view.Target, n, plural(n), view.FollowsKind, view.FollowsName),
 				})
 			}
-			page.Deployments = append(page.Deployments, dep)
+			page.Deployments = append(page.Deployments, homeDeployment{Repo: repo.Name, View: view})
 		}
 	}
+	items = append(items, unsound...)
 	items = append(items, failed...)
 	// Recent rejected pushes require action ahead of routine deployment drift.
 	for _, push := range refused {
@@ -290,6 +288,28 @@ func (a *App) buildHomeData(r *http.Request, createForm *form) (homePage, error)
 	items = append(items, behind...)
 	page.Attention = items
 	return page, nil
+}
+
+// toldByDeployment reports whether one of the live deployments was made by
+// run number and already warns about how that run ended.
+func toldByDeployment(live []ci.Deployment, number int64) bool {
+	return slices.ContainsFunc(live, func(d ci.Deployment) bool { return d.RunNumber == number && d.Warning() != "" })
+}
+
+// deploymentAttention says when a target runs a version whose run did not
+// end well after deploying it; nil when nothing is known to be wrong.
+func deploymentAttention(repo *reposvc.Repo, view targetView) *attention {
+	if view.Warning() == "" {
+		return nil
+	}
+	ended := "failed"
+	if view.Outcome == ci.OutcomeCancelled {
+		ended = "was stopped"
+	}
+	return &attention{
+		Key: "deployment:" + view.ID, Icon: "failed", URL: targetURL(repo.Name, view.Target),
+		Text: fmt.Sprintf("%s: %s runs %s, but its run %s after deploying it.", repo.Name, view.Target, versionName(view.Deployment), ended),
+	}
 }
 
 // LiveEvents keeps Home's cards, what needs attention and its timeline

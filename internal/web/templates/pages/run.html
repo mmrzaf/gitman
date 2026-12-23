@@ -107,13 +107,21 @@
     <span>{{template "icon" "history"}}{{if $run.FinishedAt}}{{duration .Data.Duration}}{{else}}{{template "elapsed" .Data.Duration}} so far{{end}}</span>
     {{- end}}
     {{- if $run.Target}}
-    <span>{{template "icon" "ship"}}{{if $run.Deployed}}Deploy script succeeded for{{else}}Target context:{{end}} <strong>{{$run.Target}}</strong> as <span class="version">{{$run.Version}}</span></span>
+    <span>{{template "icon" "ship"}}<span>{{if $run.Deployed}}Deployed to{{else}}Target{{end}} <a href="{{targetURL $repo.Name $run.Target}}">{{$run.Target}}</a>{{if ownVersion $run.Version $run.Commit}} as <span class="version">{{$run.Version}}</span>{{end}}</span></span>
     {{- end}}
   </p>
+  {{- if and $run.Waited $run.WaitReason}}
+  <p class="run-facts"><span>{{template "icon" "queued"}}<span>Waited {{duration $run.Waited}} to start: {{$run.WaitReason}}.</span></span></p>
+  {{- end}}
   {{- if $run.Reason}}
   <div class="callout run-reason is-{{$run.Status}}" role="note">
     {{template "icon" $run.Status}}
-    <p class="callout-body">{{$run.Reason}}</p>
+    <div class="callout-body">
+      <p>{{$run.Reason}}</p>
+      {{- if .Data.Shipped}}
+      <p>{{.Data.Shipped}} <a href="{{targetURL $repo.Name $run.Target}}">See the deployments of {{$run.Target}}</a>.</p>
+      {{- end}}
+    </div>
   </div>
   {{- end}}
   {{- if .Data.Block}}

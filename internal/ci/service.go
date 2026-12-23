@@ -40,12 +40,26 @@ func (s *Service) LatestHeadRunPerRef(ctx context.Context, repoID string) (map[s
 	return selectLatestHeadRunPerRef(ctx, s.db.Q, repoID)
 }
 
-// RunsForRepo returns a page of a repository's runs, newest first. commit,
-// when not empty, limits it to the runs of that commit; before, when
-// nonzero, to runs numbered lower than it, for paging backward through
-// history.
-func (s *Service) RunsForRepo(ctx context.Context, repoID, commit string, before int64, limit int) ([]Summary, error) {
-	return selectRunsForRepo(ctx, s.db.Q, repoID, commit, before, limit)
+// RunFilter picks the runs a list shows; an empty field allows any.
+type RunFilter struct {
+	Commit string
+	Status Status
+	// RefKind limits RefName to branches or tags.
+	RefKind git.Kind
+	RefName string
+	Target  string
+}
+
+// RunsForRepo returns a page of the repository's runs that f picks, newest
+// first: those numbered below before, or the newest given 0.
+func (s *Service) RunsForRepo(ctx context.Context, repoID string, f RunFilter, before int64, limit int) ([]Summary, error) {
+	return selectRunsForRepo(ctx, s.db.Q, repoID, f, before, limit)
+}
+
+// RunTargets lists the targets a repository's runs have resolved to, by
+// name.
+func (s *Service) RunTargets(ctx context.Context, repoID string) ([]string, error) {
+	return selectRunTargets(ctx, s.db.Q, repoID)
 }
 
 // RunsOfRef returns the newest limit runs of one branch or tag, newest

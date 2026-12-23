@@ -65,7 +65,7 @@ func (a *App) register(mux *http.ServeMux) {
 	mux.Handle("POST /people/{username}/reset-password", a.page(admin, a.peopleResetPassword))
 
 	// Only the routes registered with tokenPage or tokenStream accept an
-	// access token: a repository's overview, its runs and the live events
+	// access token: a repository's overview, its deployments, its runs and the live events
 	// that follow them. Every other route ignores Basic credentials.
 	mux.Handle("GET /{repo}", a.tokenPage(a.repository))
 	mux.Handle("GET /events", a.tokenStream(a.events))
@@ -75,6 +75,8 @@ func (a *App) register(mux *http.ServeMux) {
 	mux.Handle("GET /{repo}/commits", a.page(member, a.commits))
 	mux.Handle("GET /{repo}/activity", a.page(member, a.activityView))
 	mux.Handle("GET /{repo}/archive/{ref...}", a.stream(member, a.archive))
+	mux.Handle("GET /{repo}/deployments", a.tokenPage(a.deployments))
+	mux.Handle("POST /{repo}/deployments/{id}/again", a.tokenPage(a.deployAgain))
 	mux.Handle("GET /{repo}/runs", a.tokenPage(a.runs))
 	mux.Handle("POST /{repo}/runs", a.tokenPage(a.runRef))
 	mux.Handle("GET /{repo}/runs/{n}", a.tokenPage(a.runView))

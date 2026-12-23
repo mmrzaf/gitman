@@ -30,6 +30,8 @@ var tokenRoutes = []string{
 	"GET /{repo}/runs/{n}/log",
 	"POST /{repo}/runs/{n}/cancel",
 	"POST /{repo}/runs/{n}/again",
+	"GET /{repo}/deployments",
+	"POST /{repo}/deployments/{id}/again",
 	"GET /events",
 }
 
@@ -226,7 +228,7 @@ func TestTokenReachesEveryRunRoute(t *testing.T) {
 	c.do(http.MethodPost, "/"+name+"/runs/3/cancel", url.Values{}, nil)
 	for _, feed := range []string{"/", "/" + name} {
 		resp, body = f.admin.do(http.MethodGet, feed, nil, nil)
-		expect(t, resp, body, http.StatusOK, `<span class="muted">· <span class="person">lead</span>, token deploy-bot</span>`)
+		expect(t, resp, body, http.StatusOK, `muted">· <span class="person">lead</span>, token deploy-bot</span>`)
 	}
 
 	stream := c.open(t, "/events?repo="+repo.ID)
@@ -264,7 +266,7 @@ func TestReadTokenCannotChangeRuns(t *testing.T) {
 	if resp, body := c.do(http.MethodGet, "/"+name+"/runs/1", nil, nil); resp.StatusCode != http.StatusOK {
 		t.Fatalf("read token reading a run: %d\n%s", resp.StatusCode, body)
 	}
-	for _, path := range []string{"/" + name + "/runs", "/" + name + "/runs/1/again", "/" + name + "/runs/1/cancel"} {
+	for _, path := range []string{"/" + name + "/runs", "/" + name + "/runs/1/again", "/" + name + "/runs/1/cancel", "/" + name + "/deployments/any/again"} {
 		resp, body := c.do(http.MethodPost, path, url.Values{"ref": {"refs/heads/main"}}, nil)
 		if p := expectProblem(t, resp, body, http.StatusForbidden, "forbidden"); !strings.Contains(p.Message, "can only read") {
 			t.Errorf("POST %s: %q", path, p.Message)
@@ -284,7 +286,7 @@ func TestTokenForAnotherRepositoryFindsNothing(t *testing.T) {
 		t.Fatalf("the token's own repository: %d\n%s", resp.StatusCode, body)
 	}
 	other := f.restricted.Name
-	for _, path := range []string{"/%s", "/%s/runs", "/%s/runs/1", "/%s/runs/1/log?step=0"} {
+	for _, path := range []string{"/%s", "/%s/runs", "/%s/runs/1", "/%s/runs/1/log?step=0", "/%s/deployments"} {
 		resp, body := c.do(http.MethodGet, strings.Replace(path, "%s", other, 1), nil, nil)
 		got := expectProblem(t, resp, body, http.StatusNotFound, "not_found")
 		resp, body = c.do(http.MethodGet, strings.Replace(path, "%s", "no-such-repo", 1), nil, nil)

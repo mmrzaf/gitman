@@ -15,6 +15,12 @@ document.addEventListener("submit", (event) => {
   }, 0);
 });
 
+// A choice marked data-submit-on-change sends its form as soon as it is
+// made, so what a page shows is always what is chosen.
+document.addEventListener("change", (event) => {
+  if (event.target.matches?.("[data-submit-on-change]")) event.target.form.requestSubmit();
+});
+
 // A page restored by Back or Forward comes back exactly as it was left,
 // including buttons disabled mid-submit; re-enable them.
 window.addEventListener("pageshow", (event) => {

@@ -1,0 +1,77 @@
+{{define "content"}}
+{{$d := .Data}}{{$repo := $d.Repo}}
+<div class="page">
+<h1 class="visually-hidden" id="deployments-title">Deployments of {{$repo.Name}}</h1>
+{{- if gt (len $d.Live) 1}}
+<nav class="tabs tabs-page" aria-label="Targets">
+  {{- range $d.Live}}
+  <a class="tab" href="{{targetURL $repo.Name .Target}}"{{if eq .Target $d.Current.Target}} aria-current="page"{{end}}>{{template "icon" "ship"}}{{.Target}}</a>
+  {{- end}}
+</nav>
+{{- end}}
+{{template "region-deployments-history" .}}
+</div>
+{{end}}
+
+{{define "region-deployments-history"}}{{$d := .Data}}{{$repo := $d.Repo}}<div class="stack" data-live-region="history">
+{{- if $d.Current}}{{$live := $d.Current}}
+{{- if $live.Warning}}
+<div class="callout is-failed" role="note">
+  {{template "icon" "failed"}}
+  <div class="callout-body">
+    <p><strong>{{$live.Target}}</strong> runs {{template "deployed-version" (targetModel $repo.Name $live)}}, but its run {{if eq $live.Outcome "cancelled"}}was stopped{{else}}failed{{end}} after deploying it.
+    {{- if $live.RunNumber}} <a href="/{{$repo.Name}}/runs/{{$live.RunNumber}}">See run #{{$live.RunNumber}}</a>.{{end}}</p>
+    {{- with $d.Previous}}
+    <div class="cluster">{{template "deploy-again" (deployAgainModel $repo.Name . true)}}<span class="muted">The last version not known to have failed.</span></div>
+    {{- end}}
+  </div>
+</div>
+{{- end}}
+<section class="panel" aria-labelledby="history-title">
+  <header class="panel-header">
+    <h2 class="panel-title" id="history-title">{{template "icon" "ship"}}Deployed to {{$live.Target}}</h2>
+    <span class="panel-actions deployed-summary">{{template "deployed-comparison" $live}}</span>
+  </header>
+  {{- if $d.Rows}}
+  <div class="table-scroll">
+    <table class="table table-cards table-compact">
+      <thead><tr>
+        <th scope="col">Version</th>
+        <th scope="col">Commit</th>
+        <th scope="col">Run</th>
+        <th scope="col">Deployed</th>
+        <th scope="col"><span class="visually-hidden">Actions</span></th>
+      </tr></thead>
+      <tbody>
+      {{- range $d.Rows}}
+        <tr>
+          <th scope="row" class="table-rowheader cell-shrink"><div class="table-cell"><span class="cluster nowrap">{{if ownVersion .Version .Commit}}<span class="version">{{.Version}}</span>{{else}}{{template "commit" (commitModel $repo.Name .Commit)}}{{end}}{{if .Live}}<span class="chip chip-accent">Live</span>{{end}}</span></div></th>
+          <td data-label="Commit" class="cell-truncate cell-plain"><div class="table-cell run-commit">{{if ownVersion .Version .Commit}}{{template "commit" (commitModel $repo.Name .Commit)}}{{end}}{{with .Subject}}<span class="run-subject" title="{{.}}">{{.}}</span>{{end}}</div></td>
+          <td data-label="Run" class="cell-shrink cell-plain"><div class="table-cell">
+            {{- if .RunNumber}}<a class="run-ref" href="/{{$repo.Name}}/runs/{{.RunNumber}}">{{if .Outcome}}{{template "status" .Outcome}}{{end}}<span>#{{.RunNumber}}</span></a>
+            {{- else if .Outcome}}{{template "status" .Outcome}}
+            {{- else}}<span class="muted">Not recorded</span>{{end}}</div></td>
+          <td data-label="Deployed" class="cell-shrink cell-muted cell-plain cell-when"><div class="table-cell">{{template "time" .At}}{{if .Person}} by {{.Person}}{{end}}</div></td>
+          <td data-label="Actions" class="cell-shrink cell-end{{if or .Live (not .CanDeploy)}} cell-none{{end}}"><div class="table-cell">{{if and .CanDeploy (not .Live)}}{{template "deploy-again" (deployAgainModel $repo.Name . false)}}{{end}}</div></td>
+        </tr>
+      {{- end}}
+      </tbody>
+    </table>
+  </div>
+  {{- else}}
+  {{template "empty" (emptyModel "ship" "No older deployments" "" false)}}
+  {{- end}}
+  {{- if or $d.Skip $d.More}}
+  <nav class="panel-footer cluster" aria-label="Pages of deployments">
+    {{- if $d.Skip}}<a class="btn btn-sm" href="{{$d.NewerURL}}">Newer</a>{{end}}
+    {{- if $d.More}}<a class="btn btn-sm" href="{{$d.OlderURL}}">Older</a>{{end}}
+  </nav>
+  {{- end}}
+</section>
+{{- else}}
+<section class="panel" aria-labelledby="deployments-title">
+  {{template "empty" (emptyModel "ship" "Nothing deployed yet" "Add a deploy step to your pipeline, and every version it ships is listed here with a way back to it." false)}}
+</section>
+{{- end}}
+</div>{{end}}
+{{define "live"}}<main{{with .EventStream}} data-live-events="{{.}}"{{end}}>{{template "region-deployments-history" .}}</main>{{end}}

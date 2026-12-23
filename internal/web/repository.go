@@ -41,9 +41,8 @@ func (r refRow) FullName() string { return git.FullName(r.Kind, r.Name) }
 type targetView struct {
 	Comparison commitComparison
 	ci.Deployment
-	// Behind is how many commits its source ref has that this target lacks.
-	// SinceURL is empty when no comparison is available.
-	Behind   int
+	// SinceURL lists the commits between the deployment and the ref it
+	// follows; empty when there is nothing to list.
 	SinceURL string
 }
 
@@ -185,14 +184,7 @@ func (a *App) repository(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	comparisons := compareDeploymentTargets(ctx, gitRepo, indexed, targets)
-	for _, d := range targets {
-		view := targetView{Deployment: d, Comparison: comparisons[d.Target]}
-		view.Behind = view.Comparison.Ahead
-		if d.FollowsName != "" && view.Comparison.State != "unknown" && view.Comparison.State != "equal" {
-			view.SinceURL = compareURL(repo.Name, d.Commit, d.FollowsName)
-		}
-		page.Targets = append(page.Targets, view)
-	}
+	page.Targets = targetViews(repo.Name, targets, comparisons)
 	if page.DefaultExists {
 		runs, err := a.ci.RunsOfRef(ctx, repo.ID, git.KindBranch, repo.DefaultBranch, runStripLength)
 		if err != nil {
@@ -245,6 +237,12 @@ type Target struct {
 	DeployedBy string     `json:"deployed_by"`
 	DeployedAt time.Time  `json:"deployed_at"`
 	Comparison Comparison `json:"comparison"`
+	// Outcome is how the run went after its deploy step: running, passed,
+	// failed or cancelled. It is empty when that was never recorded. The
+	// version is live whatever it says.
+	Outcome ci.DeployOutcome `json:"outcome"`
+	// HistoryURL is where the target's earlier deployments are.
+	HistoryURL string `json:"history_url"`
 	// SinceURL lists the commits between the deployment and the ref it
 	// follows; empty when there is nothing to compare.
 	SinceURL string `json:"since_url"`
@@ -284,6 +282,7 @@ func (a *App) repositoryJSON(page repositoryPage) Repository {
 			SourceKind: t.SourceKind, SourceName: t.SourceName,
 			FollowsKind: t.FollowsKind, FollowsName: t.FollowsName,
 			RunNumber: t.RunNumber, DeployedBy: t.Person, DeployedAt: t.At.UTC(),
+			Outcome: t.Outcome, HistoryURL: a.cfg.PublicURL + targetURL(repo.Name, t.Target),
 			Comparison: Comparison{State: t.Comparison.State, NotDeployed: t.Comparison.Ahead, NotOnRef: t.Comparison.Behind},
 		}
 		if t.SinceURL != "" {
