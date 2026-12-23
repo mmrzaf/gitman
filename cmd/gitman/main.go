@@ -11,7 +11,10 @@ import (
 	"os"
 	"os/signal"
 	"sort"
+	"strings"
 	"syscall"
+
+	"github.com/mmrzaf/gitman/internal/push"
 )
 
 // version is set at build time via -ldflags "-X main.version=...".
@@ -19,45 +22,45 @@ var version = "dev"
 
 type command struct {
 	summary string
-	run     func(args []string) error
+	// usage is what follows the command's name. A command that answers
+	// --help itself, because it has flags or commands of its own, leaves it
+	// to do so and sets help.
+	usage string
+	help  bool
+	run   func(args []string) error
 }
 
 var commands = map[string]command{
-	"restore": {summary: "restore and verify a backup into an empty installation", run: runRestore},
-	"version": {
-		summary: "print the Gitman version",
-		run:     runVersion,
-	},
-	"check": {
-		summary: "validate a .gitman.yml pipeline file",
-		run:     runCheck,
-	},
-	"worker": {
-		summary: "run the worker process (claims and runs pipelines)",
-		run:     runWorker,
-	},
-	"web": {
-		summary: "run the web process (Git over HTTP and the web interface)",
-		run:     runWeb,
-	},
-	"admin": {
-		summary: "manage people, tokens, repositories and rules",
-		run:     runAdmin,
-	},
-	"hook": {
-		summary: "run a Git hook (started by Git, not by hand)",
-		run:     runHook,
-	},
-	"doctor": {
-		summary: "check a live installation without changing it",
-		run:     runDoctor,
-	},
-	"status": {summary: "show what is live on each target of this checkout's repository", run: runStatus},
-	"runs":   {summary: "list this checkout's repository's recent runs", run: runRuns},
-	"wait":   {summary: "wait for a run, or for the runs of HEAD's commit", run: runWait},
-	"log":    {summary: "print a run's output", run: runLog},
-	"run":    {summary: "start, re-run or cancel a run, and wait for it", run: runRun},
+	"web":     {summary: "run the web process (Git over HTTP and the web interface); configured through the environment", run: runWeb},
+	"worker":  {summary: "run the worker process (claims and runs pipelines); configured through the environment", run: runWorker},
+	"hook":    {summary: "run a Git hook (started by Git, not by hand)", usage: push.ProcReceive, run: runHook},
+	"doctor":  {summary: "check a live installation without changing it", run: runDoctor},
+	"restore": {summary: "restore and verify a backup into an empty installation", usage: "<backup-directory>", run: runRestore},
+	"check":   {summary: "validate a .gitman.yml pipeline file", usage: "[file]", run: runCheck},
+	"version": {summary: "print the Gitman version", run: runVersion},
+
+	"admin": {summary: "manage people, tokens, repositories and rules", help: true, run: runAdmin},
+
+	"status":      {summary: "show what is live on each target of this checkout's repository", help: true, run: runStatus},
+	"deployments": {summary: "list what a target has run, newest first", help: true, run: runDeployments},
+	"runs":        {summary: "list this checkout's repository's recent runs", help: true, run: runRuns},
+	"wait":        {summary: "wait for a run, or for the runs of HEAD's commit", help: true, run: runWait},
+	"log":         {summary: "print a run's output", help: true, run: runLog},
+	"run":         {summary: "start, re-run or cancel a run, and wait for it", help: true, run: runRun},
 }
+
+// The completion command lists the commands, itself included.
+func init() {
+	commands["completion"] = command{summary: "print the bash completion script", usage: "bash", run: runCompletion}
+}
+
+// helpAnswer is a command's usage, asked for: it goes to standard output
+// and the command succeeds.
+type helpAnswer struct{ text string }
+
+func (h *helpAnswer) Error() string { return h.text }
+
+func isHelp(arg string) bool { return arg == "-h" || arg == "--help" || arg == "-help" }
 
 func main() {
 	os.Exit(dispatch(os.Args[1:], os.Stdout, os.Stderr))
@@ -73,7 +76,7 @@ func dispatch(args []string, stdout, stderr io.Writer) int {
 	}
 
 	name := args[0]
-	if name == "-h" || name == "--help" {
+	if isHelp(name) || name == "help" && len(args) == 1 {
 		printUsage(stdout)
 		return 0
 	}
@@ -84,7 +87,16 @@ func dispatch(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
+	if !cmd.help && len(args) > 1 && isHelp(args[1]) {
+		fmt.Fprintf(stdout, "usage: %s\n\n%s\n", strings.TrimSpace("gitman "+name+" "+cmd.usage), cmd.summary)
+		return 0
+	}
 	if err := cmd.run(args[1:]); err != nil {
+		var help *helpAnswer
+		if errors.As(err, &help) {
+			fmt.Fprintln(stdout, help.text)
+			return 0
+		}
 		return report(err, stderr)
 	}
 	return 0
@@ -116,8 +128,9 @@ func printUsage(w io.Writer) {
 	sort.Strings(names)
 
 	for _, name := range names {
-		fmt.Fprintf(w, "  %-10s %s\n", name, commands[name].summary)
+		fmt.Fprintf(w, "  %-12s %s\n", name, commands[name].summary)
 	}
+	fmt.Fprintln(w, "\ngitman <command> --help shows how to use one.")
 }
 
 // signalContext is done at the first SIGINT or SIGTERM, when a graceful
