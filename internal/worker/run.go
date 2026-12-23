@@ -40,8 +40,8 @@ type execution struct {
 	// proxy is the run's own Docker socket, mounted into its non-deploy
 	// steps when the pipeline uses Docker; nil otherwise.
 	proxy *socketProxy
-	// deploying is set while the deploy step runs, so the host-memory
-	// guard lets a deployment finish instead of stopping it half done.
+	// deploying is set while the deploy step runs, so the host's memory and
+	// disk guards let a deployment finish instead of stopping it half done.
 	deploying atomic.Bool
 	// childrenPending reports that the run's child containers could not
 	// all be confirmed removed; they may still mount the workspace.
@@ -233,15 +233,14 @@ func interrupted(runCtx, workerCtx context.Context, timeout time.Duration, durin
 		return ci.Outcome{}, false
 	}
 	var stop stopped
+	var limit overLimit
 	switch cause := context.Cause(runCtx); {
 	case errors.As(cause, &stop):
 		return ci.Outcome{Status: ci.StatusCancelled}, true
 	case errors.Is(cause, errTimedOut):
 		return failed("The run passed its %s timeout %s.", timeout, during), true
-	case errors.Is(cause, errDiskBudget):
-		return failed("The run exceeded its configured workspace budget or the host's disk reserve."), true
-	case errors.Is(cause, errHostMemory):
-		return failed("The run was stopped because the host's available memory fell below the worker's reserve."), true
+	case errors.As(cause, &limit):
+		return failed("%s", limit.reason), true
 	case workerCtx.Err() != nil:
 		return failed("The worker was shut down %s.", during), true
 	}
@@ -281,7 +280,7 @@ func (e *execution) runStep(runCtx, workerCtx, record context.Context, step ci.C
 				break
 			}
 			if errors.Is(err, ci.ErrDeploymentSuperseded) {
-				o := ci.Outcome{Status: ci.StatusCancelled, Reason: "A newer run already deployed this target."}
+				o := ci.Outcome{Status: ci.StatusCancelled, Reason: ci.SupersededReason}
 				return &o, ci.StepSkipped, nil
 			}
 			if errors.Is(err, ci.ErrRunEnded) {
@@ -341,6 +340,7 @@ func (e *execution) runStep(runCtx, workerCtx, record context.Context, step ci.C
 	}
 
 	var stop stopped
+	var limit overLimit
 	switch cause := context.Cause(runCtx); {
 	case err != nil && errors.As(cause, &stop):
 		logs.note("stopped: " + stop.reason)
@@ -349,13 +349,9 @@ func (e *execution) runStep(runCtx, workerCtx, record context.Context, step ci.C
 		logs.note(fmt.Sprintf("stopped: the run passed its %s timeout", timeout))
 		o := failed("The run passed its %s timeout during step %q.", timeout, step.Name)
 		return &o, ci.StepFailed, nil
-	case err != nil && errors.Is(cause, errDiskBudget):
-		logs.note("stopped: workspace budget or disk reserve exceeded")
-		o := failed("The run exceeded its configured workspace budget or the host's disk reserve.")
-		return &o, ci.StepFailed, nil
-	case err != nil && errors.Is(cause, errHostMemory):
-		logs.note("stopped: host memory reserve exceeded")
-		o := failed("The run was stopped because the host's available memory fell below the worker's reserve.")
+	case err != nil && errors.As(cause, &limit):
+		logs.note("stopped: " + limit.reason)
+		o := failed("%s", limit.reason)
 		return &o, ci.StepFailed, nil
 	case err != nil && workerCtx.Err() != nil:
 		logs.note("stopped: the worker was shut down")

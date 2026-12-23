@@ -66,7 +66,10 @@ integration_cleanup() {
   for file in "$RUN"/*.pid; do
     if [[ -f "$file" ]]; then
       local pid; pid=$(cat "$file")
-      kill "$pid" 2>/dev/null || true
+      # The first signal lets a worker finish its run; the second stops it.
+      # Two different signals, since two of the same can arrive as one.
+      kill -TERM "$pid" 2>/dev/null || true
+      kill -INT "$pid" 2>/dev/null || true
       wait "$pid" 2>/dev/null || true
     fi
   done
