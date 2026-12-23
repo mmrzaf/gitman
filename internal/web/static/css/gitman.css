@@ -350,6 +350,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }
 .stack-tight { display: grid; gap: var(--sp-1); }
+/* What an in-place swap brings: scrolled to and focused by script. */
+[data-swap-region] { scroll-margin-top: calc(var(--topbar-h) + var(--sp-4)); }
+[data-swap-region]:focus { outline: none; }
 .ref-line { overflow-wrap: anywhere; }
 .ref-line code { overflow-wrap: anywhere; }
 .cluster.nowrap { flex-wrap: nowrap; }
