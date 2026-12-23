@@ -82,8 +82,9 @@ hooks are recreated; scripts are never rerun as part of recovery.
 ## Retention and budgets
 
 Log, run, audit and deployment retention are independent (30, 90, 365 and 365 days
-by default). Only the latest run summary for an indexed **current commit** and
-the latest deployment of each target survive their age limits. Logs expire even
+by default). Only the latest run summary for an indexed **current commit**, and
+for each target the live deployment and the one a rollback would return to,
+survive their age limits. Logs expire even
 when a summary survives. Deleted refs do not keep their last run forever.
 
 Storage is capped at 16 MiB per step and 1 GiB of retained logs per repository.
@@ -142,12 +143,15 @@ When upgrading a supported installation:
 
 1. Take a consistent maintenance backup with the encryption key kept separately.
 2. Resolve active work, then replace the binary/image and restart web and worker.
+   A worker finishes the run it has before it stops, for up to 30 minutes
+   ([Stopping a worker](docker.md#stopping-a-worker)).
    Pending migrations apply under the shared PostgreSQL advisory lock.
 3. Check `gitman doctor`, browser access, Git refs, secrets, history and worker
    readiness before resuming operations.
 4. If verification fails, restore the backup **with its matching old binary**
    into a separate, empty database and data directory. Do not reverse SQL
-   migrations in place.
+   migrations in place. An older binary refuses a database a newer one has
+   migrated, so replacing the image alone does not take you back.
 
 Applied migrations have stable filenames and SQL fingerprints; never edit one
 that has shipped. Add a new numbered migration for subsequent schema changes

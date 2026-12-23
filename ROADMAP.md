@@ -15,12 +15,8 @@ changes belong in [CHANGELOG.md](CHANGELOG.md).
 
 ## Later
 
-- Compute retention's protected-run set once per pass, and bound Home's
-  deployment comparisons instead of walking every deployed repository.
-- Complete the live-region and focus sweep for streamed updates, including
-  announcements when a run or activity feed changes under the reader.
-- Add shell completion for the admin CLI and a consistent `--help` path for
-  every command group.
+- Announce to screen readers what a live refresh brought to a list or an activity
+  feed, as a run's page already announces its status.
 - Evaluate retention of historical pipeline and repository-operation payloads.
 - Design a clearer protocol outcome for pushes applied successfully but recorded late.
 - Consider pagination for repositories with very large numbers of refs.

@@ -158,13 +158,13 @@ tag's commit, on a worker. It starts in one of three ways:
   Docker or deployment; a refused run says why and links admins to the
   rule to add or edit.
 - **Again** — **Run again** on a run's page re-runs its commit for the
-  same branch or tag, under that ref's rule. Run again on an older run
-  is how you roll back.
+  same branch or tag, under that ref's rule.
 
 A run waits in the queue until a ready worker claims it. A worker runs one
 run at a time; when no worker is online or none has every image the run
 needs, the run's page and Home say so and name the reason. A run waiting only
-for an image no ready worker has ends as failed after 24 hours queued.
+for an image no ready worker has ends as failed after 24 hours queued. Once a
+run has started, its page still says how long it waited and for what.
 
 A run's page shows each step, its output, and whether it passed. From
 there you can:
@@ -173,6 +173,32 @@ there you can:
 - **Cancel** — stop a run in progress.
 
 Anyone allowed to push to the ref can start or cancel its runs.
+
+The Runs page narrows the list by status, by branch or tag, and by the target a
+run deploys to. The address keeps the choice, so a filtered list can be
+bookmarked or sent to someone.
+
+## Deployments
+
+A repository's **Deployments** page shows, for each target, what it runs now and
+everything it has run, newest first: the version, its commit, the run that
+deployed it and how that run ended, who deployed it and when. A target's name on
+Home and on the Overview leads there.
+
+A version is **Live** from the moment its deploy step succeeds. If a later step
+of the same run then fails, such as a check that the new version answers, the
+target still runs that version, so it stays live and is marked **Failed after
+deploy**; Home lists it under Needs attention.
+
+**Deploy again** puts an earlier version back. It runs that version's whole
+pipeline again, for the same branch or tag and under its current rule, and the
+target changes when the run reaches its deploy step. It puts back the version,
+not its data: a database a later version migrated stays migrated, so check that
+the earlier version can use it
+([how a deploy script can](ci/patterns.md#going-back-to-an-earlier-version)). When what is live did not
+end well, the page offers the last version not known to have failed at the top. The
+button is there only for those whose rule lets them deploy that branch or tag,
+and only while the repository still has the commit.
 
 ## From a terminal
 
@@ -193,8 +219,9 @@ configuration of its own.
 
 | Command | What it does |
 |---|---|
-| `gitman status` | What is live on each target, and how far its branch is ahead. |
-| `gitman runs` | The repository's recent runs. |
+| `gitman status` | What is live on each target, how its run ended, and how far its branch is ahead. |
+| `gitman deployments [target]` | What a target has run, newest first. |
+| `gitman runs` | The repository's recent runs; `--status`, `--ref` and `--target` narrow them. |
 | `gitman wait [n]` | Waits for run *n*, or for the runs of the commit HEAD points at. |
 | `gitman log [n] [--step NAME]` | A run's output, every step's or one. |
 | `gitman run [ref]` | Starts a run of *ref* (default: the current branch), then waits. |
@@ -208,8 +235,11 @@ newest run of HEAD's commit on each branch or tag, so a run you started again
 replaces the one before it. Ctrl-C stops watching, never the run.
 
 `wait` and `run` exit 0 when every run passed, 1 when one failed, 2 when one was
-cancelled and none failed, and 3 when there was no answer. `--json` prints the
+cancelled and none failed, and 3 when there was no answer. A server that is
+briefly away, as during its restart, is asked again for a few seconds; a request
+to start or cancel a run is sent only once. `--json` prints the
 server's JSON instead; see the [CLI reference](reference/cli.md#run-commands).
+For completion in bash, add `source <(gitman completion bash)` to `~/.bashrc`.
 
 A read token can do everything but `run`. Starting, re-running and cancelling
 takes a write token, and the same right to push to the ref as the buttons on

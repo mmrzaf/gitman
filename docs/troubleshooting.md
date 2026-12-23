@@ -59,6 +59,18 @@ rows to work around it.
 Runs are never retried automatically — re-run a failed run by hand
 (**Run again** on the run's page, or push again).
 
+## A deployment says "Failed after deploy"
+
+The deploy step succeeded, so the target runs that version, and a later step of
+the same run failed: usually the check that the new version answers. The run's
+page has that step's output. Fix it and push, or put the previous version back:
+the target's page under **Deployments** offers it as **Deploy … again**.
+
+## `docker compose up -d` or `stop` hangs on the worker
+
+The worker is finishing the run it has, for up to 30 minutes. See
+[Stopping a worker](operator/docker.md#stopping-a-worker).
+
 ## A repository says it has an unfinished operation
 
 Open **Operations** as an admin. **Retry recovery** completes a recorded

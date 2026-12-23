@@ -97,8 +97,9 @@ Each image is classified as:
 - **Required** — it is the `image` or a member of `requires` of a pipeline that
   can still run: every queued or running run; the latest run at the head of
   every branch a ref rule matches; the same for the most recently pushed tags
-  a ref rule matches in each repository (every tag of that push); and the run
-  behind each target's live deployment, so it can be run again to roll back. Older tags do not count, so
+  a ref rule matches in each repository (every tag of that push); the run
+  behind each target's live deployment; and the version before it, which is
+  what a rollback runs again. Older tags do not count, so
   the base images of past releases stop being required. An exact required
   reference (including implicit `:latest` and digest references) is never
   pruned and cannot be removed from the page or by `images remove`.
@@ -243,13 +244,35 @@ an nginx `proxy_read_timeout` or `proxy_send_timeout` of a few minutes is not.
 Use an empty database and data directory for a new installation. See
 [Configuration](configuration.md) and [Backups and recovery](backups-and-upgrades.md).
 
+## Stopping a worker
+
+A worker told to stop (SIGTERM, as `docker compose stop`, `up -d` and a host
+shutdown send) takes no new runs and finishes the one it has, for up to 30
+minutes; then it stops the run. The Workers page says it is stopping. A second
+signal stops the run at once. Compose waits 31 minutes for the worker
+container before killing it (`stop_grace_period`), and returns as soon as it
+is done. A worker under another supervisor needs the same: with systemd,
+`TimeoutStopSec=31min`.
+
+So upgrading while a run is going waits for that run. To upgrade without
+waiting, cancel the run first, or send the worker a second signal
+(`docker compose kill -s TERM worker`).
+
+Never deploy Gitman's own worker from a pipeline that worker runs: the worker
+would wait for the run, and the run for the worker.
+
 ## Deployment success and source comparisons
 
-Gitman records a deployment only after an explicit deploy step completes
-successfully (exit status 0). This means the deployment **script succeeded**;
-it does not by itself prove that the application remains healthy. If a service
-must pass a health check before its deployment is recorded, place that check
-at the end of the deploy script and exit nonzero on failure. Gitman does not
+Gitman records a deployment as soon as an explicit deploy step completes
+successfully (exit status 0): from then on the target runs that version, whatever
+later steps do. How the rest of the run went is recorded with it. When a later
+step fails, such as a health check, the deployment is marked **Failed after
+deploy** wherever it is shown, and Home lists it under Needs attention; when the
+run is cancelled, **Stopped after deploy**. Gitman does not roll back by itself:
+the target's **Deployments** page offers the last version not known to have failed.
+
+A check that must pass before a version counts as deployed belongs at the end of
+the deploy script itself, exiting nonzero on failure. Gitman does not
 automatically repeat a deployment after a worker is lost.
 
 Home and Repository Overview compare each live target with the actual branch

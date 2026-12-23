@@ -77,3 +77,27 @@ span several lines, such as a whole key file:
     curl -fsS -H "Authorization: Bearer $UPLOAD_TOKEN" -T bin/example-app \
       https://artifacts.example.com/example-app/"$GITMAN_VERSION"
 ```
+
+## Going back to an earlier version
+
+**Deploy again**, **Run again** and `gitman run --again` run an earlier commit's
+whole pipeline, deploy script included, against today's database. Gitman cannot
+know what a version's migrations did, so a deploy script that migrates should
+find out before it stops anything whether the version it was given knows the
+schema that is there, and refuse if it does not:
+
+```sh
+applied=$(docker run --rm --network data --env-file .env "$IMAGE" app db applied-version)
+docker run --rm "$IMAGE" app db knows-version "$applied" || {
+  echo "$GITMAN_VERSION is older than the database ($applied); restore a backup or deploy a newer version" >&2
+  exit 1
+}
+```
+
+`app db applied-version` and `knows-version` stand for whatever your migration
+tool offers. Without such a check the usual order, stop, migrate, start, stops
+the working version and then fails to migrate. The check has to ship in a
+version before it can protect that version, since each runs its own script.
+
+A script that keeps release state of its own must also accept being given a
+version it has deployed before, or going back ends at its deploy step.

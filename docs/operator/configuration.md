@@ -17,7 +17,7 @@ config file. `web` and `worker` read the same settings.
 | `GITMAN_LOG_RETENTION_DAYS` | `30` | Log retention, independent from summaries. |
 | `GITMAN_RUN_RETENTION_DAYS` | `90` | Run metadata; preserves current-head summaries. |
 | `GITMAN_AUDIT_RETENTION_DAYS` | `365` | Push, refusal, event and completed-operation retention. |
-| `GITMAN_DEPLOYMENT_RETENTION_DAYS` | `365` | Deployment history; preserves latest per target. |
+| `GITMAN_DEPLOYMENT_RETENTION_DAYS` | `365` | Deployment history; preserves the live version of each target and the one before it. |
 | `GITMAN_DATABASE_MAX_CONNS` | `0` (the process's own default) | Must be 0 or 4–1000. Caps `web` and `worker`'s own connection pool sizes. `web` also refuses a request that cannot get a connection within a short, fixed timeout, with `503` and `Retry-After`, rather than leaving it to hang. |
 | `GITMAN_STEP_MEMORY_MIB` | `2048` | Memory including swap per step container, in MiB. |
 | `GITMAN_STEP_CPUS` | `2` | CPU quota per step container. |

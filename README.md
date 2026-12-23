@@ -14,9 +14,10 @@ binary and a PostgreSQL database.
   pipeline may use.
 - Pipelines in `.gitman.yml`: each step in its own container, targets matched
   by branch or tag, encrypted secrets and recorded deployments.
-- Live run pages, and for each target, what is deployed and how far its source
-  ref has moved since.
-- Runs from a terminal: `gitman wait`, `status`, `log` and `run` inside a
+- Live run pages, and for each target, what is deployed, how its run ended and
+  how far its source ref has moved since.
+- Every version a target has run, each with **Deploy again** to put it back.
+- Runs from a terminal: `gitman wait`, `status`, `deployments`, `log` and `run` inside a
   checkout, with the token Git already uses.
 - Maintenance snapshots for consistent backups, and `gitman doctor` to check
   an installation.
@@ -102,6 +103,8 @@ the Gitman remote and the credential Git stores for it, so it needs no setup:
 ```sh
 git push deploy main && gitman wait   # exits 0 passed, 1 failed, 2 cancelled, 3 no answer
 gitman status                         # what is deployed on each target
+gitman deployments [target]           # everything it has run
+gitman runs [--status S] [--ref R] [--target T]
 gitman log [n] [--step NAME]
 gitman run [ref] | --again n | --cancel n
 ```
@@ -154,7 +157,7 @@ See [Development](docs/development.md).
 - **Automatic retries, artifact or dependency caches, matrix builds and
   scheduled runs.** A run is one commit, run once, in order.
 - **Webhooks, email and plugins.**
-- **A separate API, SDK or MCP server.** The run pages answer JSON to an
+- **A separate API, SDK or MCP server.** The run and deployment pages answer JSON to an
   access token, and the terminal commands use them.
 - **Deleting people.** People are disabled, so history keeps their names.
 - **Databases other than PostgreSQL.** Its notifications and row locks are how
