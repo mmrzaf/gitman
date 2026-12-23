@@ -3,6 +3,81 @@
 What changed in each release, for the people who run Gitman. Newest first.
 Each release's section is also its GitHub release notes.
 
+## [1.4.0] - 2026-12-23
+
+Gitman 1.4.0 makes a deployment tell the truth. A version whose run failed
+after its deploy step stays shown as what the target runs, and says that it
+failed. Each target has a page with everything it has run and a way back to any
+of it, and what that needs is kept. Stopping a worker no longer kills the
+deployment it is in the middle of.
+
+**Upgrading:** this release adds a database migration. Take a maintenance backup
+first; going back to 1.3.1 means restoring it, because 1.3.1 refuses the migrated
+database. The worker being replaced is still 1.3.1 and stops its run at once, so
+upgrade while nothing is deploying. If you do not use the bundled
+`compose.yaml`, give the worker 31 minutes to stop (`stop_grace_period: 31m`, or
+`TimeoutStopSec=31min`).
+
+### Added
+
+- A **Deployments** page in each repository: what each target runs, everything
+  it has run, how each of those runs ended, and **Deploy again**, which runs an
+  earlier version's whole pipeline again. It works after the run itself has been
+  pruned. See [Deployments](docs/user-guide.md#deployments).
+- A deployment records how its run ended. One whose later step failed is marked
+  "Failed after deploy" on Home, the Overview, the run's page and in
+  `gitman status`, and is listed under Needs attention with the way back. The
+  migration fills this in for deployments whose run is still kept.
+- The Runs page narrows by status, by branch or tag and by target.
+- `gitman deployments [target]`, and `--status`, `--ref` and `--target` for
+  `gitman runs`.
+- `gitman completion bash`.
+- A run says how long it waited in the queue and for what, once it has started.
+- JSON: targets carry `outcome` and `history_url`, runs carry `waited`, and
+  `GET /{repo}/deployments` and `POST /{repo}/deployments/{id}/again` answer to
+  access tokens.
+
+### Changed
+
+- A worker told to stop takes no new runs and finishes the one it has, for up to
+  30 minutes; a second signal stops it at once. The bundled `compose.yaml` gives
+  the worker 31 minutes to stop. See
+  [Stopping a worker](docs/operator/docker.md#stopping-a-worker).
+- The images of the version before the live one are kept, and its deployment
+  record outlives the retention limit, so there is something to roll back to.
+- A queued automatic run whose target already runs something newer ends before it
+  builds, instead of at its deploy step.
+- A run that is deploying is not stopped when the host runs low on disk space.
+- The deployed lists are headed Version, Deployed and State, and a target's name
+  leads to its history.
+- On a phone, runs, deployments, commits, branches and tags are short rows
+  instead of one labelled line per value.
+- Sessions name the browser and system ("Firefox on Linux"); the full user agent
+  is on hover.
+- Every command, and every group and action of `gitman admin`, answers `--help`
+  with its own usage and succeeds. A mistyped group or action is named.
+
+### Fixed
+
+- Confirming an action did nothing when the page had refreshed itself while the
+  question was open.
+- A refresh already under way when the shown list changed no longer puts the old
+  list back.
+- A run stopped for disk space or memory says which limit it met, with the
+  numbers. Three causes shared one message.
+- The terminal commands wait out a server that is briefly away, and say that they
+  cannot reach it instead of that it is not a Gitman server. A request that
+  starts or cancels a run is still sent only once.
+- A queued run held by an unfinished operation on its repository, or by image
+  maintenance on its host, says so.
+- A long repository or branch name no longer pushes the other out of a line in
+  the activity feeds.
+- "Jump to…" prefers whole words, and the repository you are in.
+- Following a list to its older entries starts at the top of them.
+- A page of older runs links back to the newest.
+- On tablets and small laptops the Overview and Runs tables fit their panels; the
+  actions of a branch were out of sight to the right.
+
 ## [1.3.1] - 2026-12-17
 
 Gitman 1.3.1 makes the Workers page tell the truth about a host: which images
