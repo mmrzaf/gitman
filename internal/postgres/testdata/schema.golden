@@ -21,6 +21,7 @@ column deployments.source_name text null=NO default=''::text
 column deployments.run_id text null=YES default=
 column deployments.person_id text null=YES default=
 column deployments.created_at timestamp with time zone null=NO default=now()
+column deployments.outcome text null=NO default=''::text
 column events.id text null=NO default=
 column events.repo_id text null=YES default=
 column events.person_id text null=YES default=
@@ -163,6 +164,7 @@ column runs.started_at timestamp with time zone null=YES default=
 column runs.finished_at timestamp with time zone null=YES default=
 column runs.instance_variables jsonb null=NO default='{}'::jsonb
 column runs.token_name text null=NO default=''::text
+column runs.wait_reason text null=NO default=''::text
 column schema_migrations.version bigint null=NO default=
 column schema_migrations.name text null=NO default=
 column schema_migrations.checksum text null=NO default=
@@ -312,6 +314,7 @@ constraint deployment_targets deployment_targets_owner_step_id_fkey FOREIGN KEY 
 constraint deployment_targets deployment_targets_pkey PRIMARY KEY (repo_id, target)
 constraint deployment_targets deployment_targets_repo_id_fkey FOREIGN KEY (repo_id) REFERENCES repos(id) ON DELETE CASCADE
 constraint deployments deployments_check CHECK (((source_kind = ''::text) = (source_name = ''::text)))
+constraint deployments deployments_outcome_check CHECK ((outcome = ANY (ARRAY[''::text, 'running'::text, 'passed'::text, 'failed'::text, 'cancelled'::text])))
 constraint deployments deployments_person_id_fkey FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE SET NULL
 constraint deployments deployments_pkey PRIMARY KEY (id)
 constraint deployments deployments_repo_id_fkey FOREIGN KEY (repo_id) REFERENCES repos(id) ON DELETE CASCADE
@@ -397,6 +400,7 @@ constraint runs runs_timeout_ns_check CHECK ((timeout_ns >= 0))
 constraint runs runs_token_name_check CHECK ((char_length(token_name) <= 100))
 constraint runs runs_trigger_check CHECK ((trigger = ANY (ARRAY['push'::text, 'manual'::text])))
 constraint runs runs_triggered_by_fkey FOREIGN KEY (triggered_by) REFERENCES people(id) ON DELETE SET NULL
+constraint runs runs_wait_reason_check CHECK ((char_length(wait_reason) <= 1000))
 constraint runs runs_worker_id_fkey FOREIGN KEY (worker_id) REFERENCES workers(id) ON DELETE SET NULL
 constraint schema_migrations schema_migrations_pkey PRIMARY KEY (version)
 constraint secrets secrets_created_by_fkey FOREIGN KEY (created_by) REFERENCES people(id) ON DELETE SET NULL

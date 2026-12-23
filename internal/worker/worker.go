@@ -98,6 +98,8 @@ type Worker struct {
 	docker *Docker
 	log    *slog.Logger
 	active atomic.Int32
+	// stopping is set once the worker takes no new runs.
+	stopping atomic.Bool
 
 	// Intervals of the worker's background duties; the constants above,
 	// shortened only by tests.
@@ -145,9 +147,19 @@ func PrepareWorkspaceRoot(root string) error {
 	return nil
 }
 
-// Run works until ctx ends. A run in progress when ctx ends is stopped
-// and recorded as failed.
-func (w *Worker) Run(ctx context.Context) error {
+// Run works until ctx ends, then takes nothing new and returns once the run
+// in progress has finished. That run is stopped, and recorded as failed,
+// only when halt ends too. The worker keeps heartbeating meanwhile, or the
+// run would be failed as lost.
+func (w *Worker) Run(ctx, halt context.Context) error {
+	halt, stopWork := context.WithCancel(halt)
+	defer stopWork()
+	context.AfterFunc(ctx, func() {
+		w.stopping.Store(true)
+		if w.active.Load() > 0 {
+			w.log.Info("worker stopping after the run in progress", "worker", w.id)
+		}
+	})
 	if err := w.ci.RegisterWorker(ctx, w.id, w.cfg.Hostname); err != nil {
 		return err
 	}
@@ -165,7 +177,7 @@ func (w *Worker) Run(ctx context.Context) error {
 	go w.db.Listen(ctx, []string{ci.NotifyChannel}, func(string, string) { signal() }, func(err error) {
 		w.log.Warn("lost the connection that listens for queued runs; reconnecting", "error", err)
 	})
-	go w.heartbeat(ctx)
+	go w.heartbeat(halt)
 	go w.cleanup(ctx)
 	imagesDone := make(chan struct{})
 	go func() {
@@ -176,7 +188,7 @@ func (w *Worker) Run(ctx context.Context) error {
 	poll := time.NewTicker(w.pollEvery)
 	defer poll.Stop()
 	for {
-		w.drain(ctx)
+		w.drain(ctx, halt)
 		select {
 		case <-ctx.Done():
 			w.log.Info("worker stopping", "worker", w.id)
@@ -196,8 +208,9 @@ func (w *Worker) Run(ctx context.Context) error {
 
 // drain runs queued runs one after another until none is left. It
 // claims nothing while Docker does not answer: a run claimed then could
-// only fail, and another worker may be able to run it.
-func (w *Worker) drain(ctx context.Context) {
+// only fail, and another worker may be able to run it. A run it has claimed
+// lasts until it finishes or halt ends, whatever happens to ctx.
+func (w *Worker) drain(ctx, halt context.Context) {
 	for ctx.Err() == nil {
 		check, cancel := context.WithTimeout(ctx, dutyTimeout)
 		err := w.docker.Available(check)
@@ -251,7 +264,7 @@ func (w *Worker) drain(ctx context.Context) {
 		// operation may hold the exclusive side for a long time; the run
 		// must stay queued rather than be claimed and burn its deadline
 		// waiting for work it cannot start.
-		unlockHost, err := waitHostExecution(ctx, w.cfg.WorkspaceRoot)
+		unlockHost, err := w.waitForHost(ctx, images)
 		if err != nil {
 			if ctx.Err() == nil {
 				w.log.Warn("could not reserve the host's image execution lock", "error", err)
@@ -270,11 +283,35 @@ func (w *Worker) drain(ctx context.Context) {
 			unlockHost()
 			return
 		}
-		w.handle(ctx, claim, unlockHost)
+		w.handle(ctx, halt, claim, unlockHost)
 	}
 }
 
-func (w *Worker) handle(ctx context.Context, claim *ci.Claim, releaseHost func()) {
+// hostBusyAfter is how long the host lock may be held before the worker
+// stops calling itself ready: runs are waiting for something by then.
+const hostBusyAfter = 5 * time.Second
+
+// waitForHost waits for the shared host lock, and says so on the Workers
+// page and on waiting runs when image or cache work holds it for long.
+func (w *Worker) waitForHost(ctx context.Context, images []string) (func(), error) {
+	said := make(chan struct{})
+	busy := time.AfterFunc(hostBusyAfter, func() {
+		defer close(said)
+		_ = w.ci.SetWorkerReadiness(ctx, w.id, false, "Image or cache maintenance is running on its host", images)
+	})
+	release, err := waitHostExecution(ctx, w.cfg.WorkspaceRoot)
+	if busy.Stop() || err != nil {
+		return release, err
+	}
+	<-said
+	if err := w.ci.SetWorkerReadiness(ctx, w.id, true, "Ready", images); err != nil {
+		release()
+		return nil, err
+	}
+	return release, nil
+}
+
+func (w *Worker) handle(ctx, halt context.Context, claim *ci.Claim, releaseHost func()) {
 	w.active.Add(1)
 	defer w.active.Add(-1)
 	released := false
@@ -290,7 +327,7 @@ func (w *Worker) handle(ctx context.Context, claim *ci.Claim, releaseHost func()
 	log := w.log.With("repo", claim.RepoName, "run", claim.Number)
 	log.Info("run started")
 
-	outcome, childrenPending := w.execute(ctx, claim, log)
+	outcome, childrenPending := w.execute(halt, claim, log)
 	if outcome.RecoveryRequired {
 		return
 	}
@@ -307,7 +344,9 @@ func (w *Worker) handle(ctx context.Context, claim *ci.Claim, releaseHost func()
 		// image work. Release the run's shared side first or the same-process
 		// flock makes every after-run action skip silently.
 		release()
-		w.afterRun(ctx, claim, outcome)
+		if ctx.Err() == nil {
+			w.afterRun(ctx, claim, outcome)
+		}
 	}
 }
 
@@ -423,7 +462,7 @@ func (w *Worker) execute(ctx context.Context, claim *ci.Claim, log *slog.Logger)
 	diskDone := make(chan struct{})
 	go func() {
 		defer close(diskDone)
-		monitorDisk(diskCtx, ws.root, w.cfg.WorkspaceRoot, w.cfg.Resources, stopDisk)
+		monitorDisk(diskCtx, ws.root, w.cfg.WorkspaceRoot, w.cfg.Resources, e.deploying.Load, stopDisk)
 	}()
 	hostDone := make(chan struct{})
 	go func() {
@@ -432,6 +471,10 @@ func (w *Worker) execute(ctx context.Context, claim *ci.Claim, log *slog.Logger)
 	}()
 	defer func() { stopDisk(nil); <-diskDone; <-hostDone }()
 	outcome = e.run(diskCtx)
+	var limit overLimit
+	if errors.As(context.Cause(diskCtx), &limit) {
+		log.Warn("a host limit stopped the run", "reason", limit.reason, "error", limit.err)
+	}
 	return outcome, e.childrenPending
 }
 
@@ -479,6 +522,9 @@ func (w *Worker) beat(ctx context.Context) {
 		}
 		if paused, err := w.ci.Maintenance(tick); err != nil || paused {
 			reason = "Instance maintenance is enabled"
+		}
+		if w.stopping.Load() {
+			reason = "Stopping after its current run"
 		}
 		_ = w.ci.SetWorkerReadiness(tick, w.id, reason == "Ready", reason, images)
 	}

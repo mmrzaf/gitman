@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/mmrzaf/gitman/internal/git"
 	"github.com/mmrzaf/gitman/internal/id"
@@ -139,16 +142,18 @@ func selectInProgressForRepos(ctx context.Context, q postgres.Querier, repoIDs [
 	return result, rows.Err()
 }
 
-func selectRunsForRepo(ctx context.Context, q postgres.Querier, repoID, commit string, before int64, limit int) ([]Summary, error) {
+func selectRunsForRepo(ctx context.Context, q postgres.Querier, repoID string, f RunFilter, before int64, limit int) ([]Summary, error) {
 	rows, err := q.Query(ctx, `
 		SELECT `+summaryColumns+`
 		FROM runs r
 		JOIN repos ON repos.id = r.repo_id
 		LEFT JOIN people p ON p.id = r.triggered_by
 		WHERE r.repo_id = $1 AND ($2 = 0 OR r.number < $2) AND ($4 = '' OR r.commit_hash = $4)
+		  AND ($5 = '' OR r.status = $5) AND ($6 = '' OR r.ref_kind = $6) AND ($7 = '' OR r.ref_name = $7)
+		  AND ($8 = '' OR r.target = $8)
 		ORDER BY r.number DESC
 		LIMIT $3
-	`, repoID, before, limit, commit)
+	`, repoID, before, limit, f.Commit, string(f.Status), string(f.RefKind), f.RefName, f.Target)
 	if err != nil {
 		return nil, fmt.Errorf("list runs for %s: %w", repoID, err)
 	}
@@ -162,6 +167,18 @@ func selectRunsForRepo(ctx context.Context, q postgres.Querier, repoID, commit s
 		result = append(result, s)
 	}
 	return result, rows.Err()
+}
+
+func selectRunTargets(ctx context.Context, q postgres.Querier, repoID string) ([]string, error) {
+	rows, err := q.Query(ctx, `SELECT DISTINCT target FROM runs WHERE repo_id = $1 AND target <> '' ORDER BY target`, repoID)
+	if err != nil {
+		return nil, fmt.Errorf("list targets: %w", err)
+	}
+	targets, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("list targets: %w", err)
+	}
+	return targets, nil
 }
 
 // refKey identifies one branch or tag within a repository, for keying a
@@ -288,17 +305,16 @@ func selectLiveDeploymentsForRepos(ctx context.Context, q postgres.Querier, repo
 
 // queryLiveDeployments lists the latest deployment of each target of the
 // repositories where selects, with the ref each target follows now: that
-// of the latest run that resolved to it and was admitted. A run refused at
-// creation, such as a manual run of a ref no rule lets deploy, never
-// started and does not count. A target with no such run follows the ref
-// its deployment came from.
+// of the latest run that resolved to it and was admitted, or for a target
+// that ships tags the newest tag it matches. A run refused at creation, such
+// as a manual run of a ref no rule lets deploy, never started and does not
+// count. A target with no such run follows the ref its deployment came from.
 func queryLiveDeployments(ctx context.Context, q postgres.Querier, where string, arg any) ([]Deployment, error) {
 	rows, err := q.Query(ctx, `
-		SELECT live.*, COALESCE(f.ref_kind, live.source_kind), COALESCE(f.ref_name, live.source_name)
+		SELECT live.*, COALESCE(f.ref_kind, live.source_kind), COALESCE(f.ref_name, live.source_name),
+		       CASE WHEN f.ref_kind = 'tag' THEN f.pipeline END
 		FROM (
-			SELECT DISTINCT ON (d.repo_id, d.target)
-			       d.repo_id, d.target, d.version, d.commit_hash, d.source_kind, d.source_name,
-			       COALESCE(r.number, 0) AS number, COALESCE(p.username, '') AS person, d.created_at
+			SELECT DISTINCT ON (d.repo_id, d.target) `+deploymentColumns+`
 			FROM deployments d
 			LEFT JOIN runs r ON r.id = d.run_id
 			LEFT JOIN people p ON p.id = d.person_id
@@ -306,7 +322,7 @@ func queryLiveDeployments(ctx context.Context, q postgres.Querier, where string,
 			ORDER BY d.repo_id, d.target, d.created_at DESC, d.id DESC
 		) live
 		LEFT JOIN LATERAL (
-			SELECT runs.ref_kind, runs.ref_name FROM runs
+			SELECT runs.ref_kind, runs.ref_name, runs.pipeline FROM runs
 			WHERE runs.repo_id = live.repo_id AND runs.target = live.target AND runs.started_at IS NOT NULL
 			ORDER BY runs.queued_at DESC, runs.number DESC
 			LIMIT 1
@@ -320,8 +336,142 @@ func queryLiveDeployments(ctx context.Context, q postgres.Querier, where string,
 	var result []Deployment
 	for rows.Next() {
 		var d Deployment
-		if err := rows.Scan(&d.RepoID, &d.Target, &d.Version, &d.Commit, &d.SourceKind, &d.SourceName, &d.RunNumber, &d.Person, &d.At,
-			&d.FollowsKind, &d.FollowsName); err != nil {
+		if err := rows.Scan(append(d.columns(), &d.FollowsKind, &d.FollowsName, &d.pipeline)...); err != nil {
+			return nil, fmt.Errorf("scan deployment: %w", err)
+		}
+		result = append(result, d)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	return result, followNewestTags(ctx, q, result)
+}
+
+// deploymentColumns are a deployment d's columns, with its run r and
+// person p joined, in the order columns scans them.
+const deploymentColumns = `
+	d.repo_id, d.id, d.target, d.version, d.commit_hash, d.source_kind, d.source_name,
+	COALESCE(r.number, 0) AS number, COALESCE(p.username, '') AS person, d.created_at, d.outcome
+`
+
+func (d *Deployment) columns() []any {
+	return []any{&d.RepoID, &d.ID, &d.Target, &d.Version, &d.Commit, &d.SourceKind, &d.SourceName,
+		&d.RunNumber, &d.Person, &d.At, &d.Outcome}
+}
+
+// followNewestTags points the live deployments of targets that ship tags
+// at the newest tag each matches.
+func followNewestTags(ctx context.Context, q postgres.Querier, live []Deployment) error {
+	var repoIDs []string
+	for _, d := range live {
+		if d.FollowsKind == git.KindTag && len(d.pipeline) > 0 && !slices.Contains(repoIDs, d.RepoID) {
+			repoIDs = append(repoIDs, d.RepoID)
+		}
+	}
+	if len(repoIDs) == 0 {
+		return nil
+	}
+	rows, err := q.Query(ctx, `SELECT repo_id, name FROM refs WHERE repo_id = ANY($1) AND kind = 'tag'`, repoIDs)
+	if err != nil {
+		return fmt.Errorf("list tags of deployed repositories: %w", err)
+	}
+	defer rows.Close()
+	tags := map[string][]string{}
+	for rows.Next() {
+		var repoID, name string
+		if err := rows.Scan(&repoID, &name); err != nil {
+			return fmt.Errorf("scan tag: %w", err)
+		}
+		tags[repoID] = append(tags[repoID], name)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for i := range live {
+		live[i].followNewestTag(tags[live[i].RepoID])
+	}
+	return nil
+}
+
+func selectDeployment(ctx context.Context, q postgres.Querier, repoID, deploymentID string) (Deployment, error) {
+	var d Deployment
+	err := q.QueryRow(ctx, `
+		SELECT `+deploymentColumns+`
+		FROM deployments d
+		LEFT JOIN runs r ON r.id = d.run_id
+		LEFT JOIN people p ON p.id = d.person_id
+		WHERE d.repo_id = $1 AND d.id = $2
+	`, repoID, deploymentID).Scan(d.columns()...)
+	return d, postgres.NormalizeNotFound(err)
+}
+
+// selectDeploymentsOfTarget returns a target's deployments, newest first,
+// up to limit, starting after the first skip.
+func selectDeploymentsOfTarget(ctx context.Context, q postgres.Querier, repoID, target string, skip, limit int) ([]Deployment, error) {
+	return queryDeployments(ctx, q, `
+		SELECT `+deploymentColumns+`
+		FROM deployments d
+		LEFT JOIN runs r ON r.id = d.run_id
+		LEFT JOIN people p ON p.id = d.person_id
+		WHERE d.repo_id = $1 AND d.target = $2
+		ORDER BY d.created_at DESC, d.id DESC
+		OFFSET $3 LIMIT $4
+	`, repoID, target, skip, limit)
+}
+
+// previousDeployments selects, for each target, the deployment a rollback
+// would return to: the latest one of another commit than the live one's
+// that no later step of its run is known to have failed after.
+const previousDeployments = `
+	SELECT DISTINCT ON (d.repo_id, d.target) d.*
+	FROM deployments d
+	JOIN (
+		SELECT DISTINCT ON (repo_id, target) repo_id, target, commit_hash
+		FROM deployments ORDER BY repo_id, target, created_at DESC, id DESC
+	) live ON live.repo_id = d.repo_id AND live.target = d.target AND live.commit_hash <> d.commit_hash
+	WHERE d.outcome IN ('', 'passed')
+	ORDER BY d.repo_id, d.target, d.created_at DESC, d.id DESC
+`
+
+func selectPreviousDeployments(ctx context.Context, q postgres.Querier, repoIDs []string) ([]Deployment, error) {
+	return queryDeployments(ctx, q, `
+		SELECT `+deploymentColumns+`
+		FROM (`+previousDeployments+`) d
+		LEFT JOIN runs r ON r.id = d.run_id
+		LEFT JOIN people p ON p.id = d.person_id
+		WHERE d.repo_id = ANY($1)
+	`, repoIDs)
+}
+
+// selectKeptDeployments returns the deployments retention never removes: the
+// live one of every target, and the one a rollback would return to.
+func selectKeptDeployments(ctx context.Context, q postgres.Querier) ([]string, error) {
+	rows, err := q.Query(ctx, `
+		(SELECT DISTINCT ON (repo_id, target) id FROM deployments ORDER BY repo_id, target, created_at DESC, id DESC)
+		UNION
+		SELECT id FROM (`+previousDeployments+`) previous
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("list kept deployments: %w", err)
+	}
+	kept, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("list kept deployments: %w", err)
+	}
+	return kept, nil
+}
+
+func queryDeployments(ctx context.Context, q postgres.Querier, query string, args ...any) ([]Deployment, error) {
+	rows, err := q.Query(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("list deployments: %w", err)
+	}
+	defer rows.Close()
+	var result []Deployment
+	for rows.Next() {
+		var d Deployment
+		if err := rows.Scan(d.columns()...); err != nil {
 			return nil, fmt.Errorf("scan deployment: %w", err)
 		}
 		result = append(result, d)
@@ -331,9 +481,7 @@ func queryLiveDeployments(ctx context.Context, q postgres.Querier, where string,
 
 func selectLatestDeploymentPerRef(ctx context.Context, q postgres.Querier, repoID string) (map[string]Deployment, error) {
 	rows, err := q.Query(ctx, `
-		SELECT DISTINCT ON (d.source_kind, d.source_name)
-		       d.source_kind, d.source_name, d.repo_id, d.target, d.version, d.commit_hash,
-		       COALESCE(r.number, 0), COALESCE(p.username, ''), d.created_at
+		SELECT DISTINCT ON (d.source_kind, d.source_name) `+deploymentColumns+`
 		FROM deployments d
 		LEFT JOIN runs r ON r.id = d.run_id
 		LEFT JOIN people p ON p.id = d.person_id
@@ -346,15 +494,50 @@ func selectLatestDeploymentPerRef(ctx context.Context, q postgres.Querier, repoI
 	defer rows.Close()
 	result := map[string]Deployment{}
 	for rows.Next() {
-		var kind, name string
 		var d Deployment
-		if err := rows.Scan(&kind, &name, &d.RepoID, &d.Target, &d.Version, &d.Commit, &d.RunNumber, &d.Person, &d.At); err != nil {
+		if err := rows.Scan(d.columns()...); err != nil {
 			return nil, fmt.Errorf("scan deployment: %w", err)
 		}
-		d.SourceKind, d.SourceName = git.Kind(kind), name
-		result[refKey(git.Kind(kind), name)] = d
+		result[refKey(d.SourceKind, d.SourceName)] = d
 	}
 	return result, rows.Err()
+}
+
+// SupersededReason ends a pushed run whose target a newer run has already
+// deployed: going back is something a person asks for, by running it.
+const SupersededReason = "A newer run already deployed this target."
+
+// cancelSupersededDeploys ends the queued runs whose deploy step could only
+// refuse to deploy, by the rule BeginDeployment applies, instead of
+// building them first.
+func cancelSupersededDeploys(ctx context.Context, tx postgres.Tx) error {
+	rows, err := tx.Query(ctx, `
+		UPDATE runs SET status = 'cancelled', reason = $1, finished_at = now()
+		WHERE id IN (
+			SELECT r.id FROM runs r
+			JOIN deployment_targets t ON t.repo_id = r.repo_id AND t.target = r.target AND t.latest_run_number > r.number
+			WHERE r.status = 'queued' AND r.trigger = 'push'
+			  AND EXISTS (SELECT 1 FROM steps s WHERE s.run_id = r.id AND s.type = 'deploy' AND s.status = 'pending')
+			FOR UPDATE OF r SKIP LOCKED
+		)
+		RETURNING id
+	`, SupersededReason)
+	if err != nil {
+		return fmt.Errorf("cancel superseded deploys: %w", err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return fmt.Errorf("cancel superseded deploys: %w", err)
+	}
+	for _, runID := range ids {
+		if err := settleOpenSteps(ctx, tx, runID, StepCancelled, StepCancelled); err != nil {
+			return err
+		}
+		if err := notifyRun(ctx, tx, runID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // claimNextRun marks the oldest queued run as running for workerID and
@@ -545,8 +728,8 @@ type finishedRun struct {
 	triggeredBy                     *string
 }
 
-// finishRunRow records a running run's outcome and clears its fetch
-// token. A cancelled run keeps the reason set when cancellation was
+// finishRunRow records a running run's outcome, on the deployment it made
+// too, and clears its fetch token. A cancelled run keeps the reason set when cancellation was
 // requested. It returns postgres.ErrNotFound if the run is not running,
 // which happens when it was already finished by the lost-worker reaper.
 func finishRunRow(ctx context.Context, tx postgres.Tx, runID string, status Status, reason string) (*finishedRun, error) {
@@ -560,6 +743,9 @@ func finishRunRow(ctx context.Context, tx postgres.Tx, runID string, status Stat
 	`, runID, status, reason).Scan(&f.repoID, &f.target, &f.version, &f.commit, &f.triggeredBy)
 	if err != nil {
 		return nil, postgres.NormalizeNotFound(err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE deployments SET outcome = $2 WHERE run_id = $1`, runID, status); err != nil {
+		return nil, fmt.Errorf("record the deployment's outcome: %w", err)
 	}
 	return f, nil
 }
@@ -576,8 +762,8 @@ func insertSummary(ctx context.Context, tx postgres.Tx, runID, key, value string
 
 func insertDeployment(ctx context.Context, tx postgres.Tx, runID, stepID string, f *finishedRun) error {
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO deployments (id, repo_id, target, version, commit_hash, source_kind, source_name, run_id, person_id, step_id)
-		SELECT $1, $2, $3, $4, $5, ref_kind, ref_name, $6, $7, $8
+		INSERT INTO deployments (id, repo_id, target, version, commit_hash, source_kind, source_name, run_id, person_id, step_id, outcome)
+		SELECT $1, $2, $3, $4, $5, ref_kind, ref_name, $6, $7, $8, status
 		FROM runs WHERE id=$6 ON CONFLICT (step_id) DO NOTHING
 	`, id.New(), f.repoID, f.target, f.version, f.commit, runID, f.triggeredBy, stepID); err != nil {
 		return fmt.Errorf("record deployment: %w", err)
@@ -701,7 +887,7 @@ func selectRunDetail(ctx context.Context, q postgres.Querier, repoID string, num
 	d := &RunDetail{}
 	var variables, pipeline []byte
 	err := q.QueryRow(ctx, `
-		SELECT `+summaryColumns+`, r.repo_id, r.version, r.allow_secrets, r.cancel_requested,
+		SELECT `+summaryColumns+`, r.repo_id, r.version, r.allow_secrets, r.cancel_requested, r.wait_reason,
 		       r.instance_variables, CASE WHEN r.instance_variables <> '{}'::jsonb THEN r.pipeline END
 		FROM runs r
 		JOIN repos ON repos.id = r.repo_id
@@ -709,7 +895,7 @@ func selectRunDetail(ctx context.Context, q postgres.Querier, repoID string, num
 		WHERE r.repo_id = $1 AND r.number = $2
 	`, repoID, number).Scan(&d.ID, &d.RepoName, &d.Number, &d.RefKind, &d.RefName, &d.Commit, &d.Trigger, &d.Status, &d.Reason, &d.Target,
 		&d.Actor, &d.Token, &d.QueuedAt, &d.StartedAt, &d.FinishedAt, &d.Deployed,
-		&d.RepoID, &d.Version, &d.AllowSecrets, &d.CancelRequested, &variables, &pipeline)
+		&d.RepoID, &d.Version, &d.AllowSecrets, &d.CancelRequested, &d.WaitReason, &variables, &pipeline)
 	if err != nil {
 		return nil, postgres.NormalizeNotFound(err)
 	}
@@ -775,24 +961,42 @@ func selectLogChunks(ctx context.Context, q postgres.Querier, stepID string, aft
 	return chunks, rows.Err()
 }
 
+// selectKeptRuns returns the runs retention never removes: the latest
+// finished one of each ref's current commit.
+func selectKeptRuns(ctx context.Context, q postgres.Querier) ([]string, error) {
+	rows, err := q.Query(ctx, `
+		SELECT DISTINCT ON (head.repo_id, head.kind, head.name) latest.id
+		FROM refs head
+		JOIN runs latest ON latest.repo_id = head.repo_id AND latest.ref_kind = head.kind
+			AND latest.ref_name = head.name AND latest.commit_hash = head.commit_hash
+		WHERE latest.finished_at IS NOT NULL
+		ORDER BY head.repo_id, head.kind, head.name, latest.number DESC
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("list kept runs: %w", err)
+	}
+	kept, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("list kept runs: %w", err)
+	}
+	return kept, nil
+}
+
 // deleteOldRuns deletes up to limit runs that finished before `before`,
 // never the latest finished run of any ref. Steps, logs and summaries go
 // with them through foreign keys; deployments stay, their run reference
 // cleared.
-func deleteOldRuns(ctx context.Context, q postgres.Querier, before time.Time, limit int) (int64, error) {
+func deleteOldRuns(ctx context.Context, q postgres.Querier, before time.Time, kept []string, limit int) (int64, error) {
 	tag, err := q.Exec(ctx, `
 		DELETE FROM runs WHERE id IN (
 			SELECT r.id FROM runs r
 			WHERE r.finished_at < $1
 			  AND NOT EXISTS(SELECT 1 FROM steps s WHERE s.run_id=r.id AND s.container_name IS NOT NULL AND s.container_removed_at IS NULL)
 			  AND NOT EXISTS(SELECT 1 FROM deployment_targets WHERE owner_run_id=r.id)
-			  AND r.id NOT IN (
-				SELECT DISTINCT ON (head.repo_id,head.kind,head.name) latest.id FROM refs head JOIN runs latest ON latest.repo_id=head.repo_id AND latest.ref_kind=head.kind AND latest.ref_name=head.name AND latest.commit_hash=head.commit_hash
-				WHERE latest.finished_at IS NOT NULL ORDER BY head.repo_id,head.kind,head.name,latest.number DESC
-			  )
-			LIMIT $2
+			  AND r.id <> ALL($2)
+			LIMIT $3
 		)
-	`, before, limit)
+	`, before, kept, limit)
 	if err != nil {
 		return 0, fmt.Errorf("delete old runs: %w", err)
 	}

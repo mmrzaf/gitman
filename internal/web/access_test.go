@@ -340,7 +340,7 @@ func TestRepoCreateAndSettings(t *testing.T) {
 		`name="kind" value="tag" checked>`, `name="push_policy" value="people" checked>`,
 		`value="`+lead.ID+`" checked>`, `name="allow_force" checked>`, `name="allow_deploy" checked>`,
 		// It opens where it was: the rules tab, in the new-rule dialog.
-		`data-tab="rules" aria-current="page"`, `id="rule-new" aria-labelledby="rule-new-title" data-dialog open>`)
+		`data-tab="rules" aria-current="page"`, `id="rule-new" aria-labelledby="rule-new-title" data-dialog data-dialog-params="kind pattern" open>`)
 	if strings.Contains(body, `name="allow_delete" checked`) {
 		t.Error("a box that was not ticked came back ticked")
 	}

@@ -94,6 +94,8 @@ type BuiltPolicy struct {
 	Keep        int           `json:"keep"`
 	Sources     []ImageSource `json:"sources"`
 	Deployments []string      `json:"deployments,omitempty"`
+	// Previous are the versions a rollback would return to.
+	Previous []string `json:"previous,omitempty"`
 
 	// repoIDs are the repositories whose deployments can map to this image
 	// repository. They are used only to collect Deployments, never shown.
@@ -127,8 +129,10 @@ type ClassifiedImage struct {
 	// matched a recorded deployment version, rather than because it matched
 	// one exactly.
 	DeployedFallback bool `json:"deployed_fallback,omitempty"`
-	WithinKeep       bool `json:"within_keep"`
-	Prunable         bool `json:"prunable"`
+	// Rollback says the image is of the version a rollback would return to.
+	Rollback   bool `json:"rollback,omitempty"`
+	WithinKeep bool `json:"within_keep"`
+	Prunable   bool `json:"prunable"`
 	// Refusal is why the planner will not remove it, or empty when it will.
 	Refusal string `json:"refusal,omitempty"`
 }
@@ -211,16 +215,19 @@ func Classify(images []InventoryImage, facts *ImageFacts) []ClassifiedImage {
 		// identified; protect the newest tag by last-tag time rather than
 		// risk removing what is still deployed.
 		matchedAny := false
-		for _, version := range built.Deployments {
-			for _, candidate := range versionAliases(version) {
-				for _, index := range indices {
-					if out[index].NormalizedRef() == ImageTagForVersion(repository, candidate) {
-						out[index].Deployed = true
-						matchedAny = true
+		tagged := func(versions []string, mark func(*ClassifiedImage)) {
+			for _, version := range versions {
+				for _, candidate := range versionAliases(version) {
+					for _, index := range indices {
+						if out[index].NormalizedRef() == ImageTagForVersion(repository, candidate) {
+							mark(&out[index])
+						}
 					}
 				}
 			}
 		}
+		tagged(built.Deployments, func(image *ClassifiedImage) { image.Deployed, matchedAny = true, true })
+		tagged(built.Previous, func(image *ClassifiedImage) { image.Rollback = true })
 		if len(built.Deployments) > 0 && !matchedAny && len(indices) > 0 {
 			fallback := indices[0]
 			for _, index := range indices[1:] {
@@ -312,6 +319,8 @@ func PlanPrune(images []ClassifiedImage) PrunePlan {
 			image.Refusal = "newest tag kept because the deployed version could not be matched to a tag"
 		case image.Deployed:
 			image.Refusal = "currently deployed"
+		case image.Rollback:
+			image.Refusal = "kept to roll back to"
 		case image.WithinKeep:
 			image.Refusal = fmt.Sprintf("within the newest %d tags", image.Keep)
 		default:

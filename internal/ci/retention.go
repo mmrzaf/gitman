@@ -11,7 +11,8 @@ import (
 const imageHostRetention = 30 * 24 * time.Hour
 
 // PruneRetention keeps log storage independent from visible run metadata. Only
-// current-head summaries and the latest deployment of each target survive age.
+// current-head summaries survive age, with what each target runs and the
+// deployment it would go back to.
 func (s *Service) PruneRetention(ctx context.Context, now time.Time, p config.Retention) error {
 	for {
 		tag, err := s.db.Q.Exec(ctx, `WITH expired AS (SELECT s.id FROM steps s JOIN runs r ON r.id=s.run_id WHERE r.finished_at<$1 AND s.logs_expired_at IS NULL AND (s.container_name IS NULL OR s.container_removed_at IS NOT NULL) LIMIT 50), removed AS (DELETE FROM step_logs WHERE step_id IN (SELECT id FROM expired)) UPDATE steps SET logs_expired_at=now() WHERE id IN (SELECT id FROM expired)`, now.AddDate(0, 0, -p.Logs))
@@ -48,8 +49,12 @@ func (s *Service) PruneRetention(ctx context.Context, now time.Time, p config.Re
 			}
 		}
 	}
+	kept, err := selectKeptDeployments(ctx, s.db.Q)
+	if err != nil {
+		return err
+	}
 	for {
-		tag, err := s.db.Q.Exec(ctx, `DELETE FROM deployments WHERE id IN (SELECT d.id FROM deployments d WHERE d.created_at<$1 AND d.id NOT IN (SELECT DISTINCT ON(repo_id,target) id FROM deployments ORDER BY repo_id,target,created_at DESC,id DESC) LIMIT 500)`, now.AddDate(0, 0, -p.Deployments))
+		tag, err := s.db.Q.Exec(ctx, `DELETE FROM deployments WHERE id IN (SELECT id FROM deployments WHERE created_at<$1 AND id<>ALL($2) LIMIT 500)`, now.AddDate(0, 0, -p.Deployments), kept)
 		if err != nil {
 			return err
 		}
@@ -59,6 +64,6 @@ func (s *Service) PruneRetention(ctx context.Context, now time.Time, p config.Re
 	}
 	// Immutable metadata only needs to cover indexed heads. Retained history
 	// reads Git directly and does not need a duplicate SQL cache.
-	_, err := s.db.Q.Exec(ctx, `DELETE FROM commit_metadata m WHERE NOT EXISTS(SELECT 1 FROM refs WHERE repo_id=m.repo_id AND commit_hash=m.hash)`)
+	_, err = s.db.Q.Exec(ctx, `DELETE FROM commit_metadata m WHERE NOT EXISTS(SELECT 1 FROM refs WHERE repo_id=m.repo_id AND commit_hash=m.hash)`)
 	return err
 }

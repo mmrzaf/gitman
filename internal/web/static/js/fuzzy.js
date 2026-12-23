@@ -17,19 +17,43 @@ export function match(query, text) {
 }
 
 function scan(q, t, from) {
-  const at = [];
-  let qi = 0;
-  for (let i = from; i < t.length && qi < q.length; i++) {
-    if (t[i] === q[qi]) {
-      at.push(i);
-      qi++;
-    }
-  }
-  if (qi < q.length) return null;
+  const at = together(q, t, from) ?? spread(q, t, from);
+  if (!at) return null;
   const span = at[at.length - 1] - at[0];
-  const boundary = at[0] === 0 || "/-_. ".includes(t[at[0] - 1]) ? 0 : 5;
+  const boundary = startsWord(t, at[0]) ? 0 : 5;
   const outside = from === 0 && t.includes("/") ? 20 : 0;
   return { score: span + at[0] * 0.1 + boundary + outside + t.length * 0.01, at };
+}
+
+// together finds the query as it was typed, at the start of a word when it
+// can.
+function together(q, t, from) {
+  let first = -1;
+  for (let i = t.indexOf(q, from); i >= 0; i = t.indexOf(q, i + 1)) {
+    if (startsWord(t, i)) { first = i; break; }
+    if (first < 0) first = i;
+  }
+  return first < 0 ? null : Array.from(q, (_, i) => first + i);
+}
+
+// spread finds the query's characters in order, then takes them again from
+// the last one backwards, which draws them as close together as they go.
+function spread(q, t, from) {
+  let i = from;
+  for (const c of q) {
+    i = t.indexOf(c, i) + 1;
+    if (i === 0) return null;
+  }
+  const at = [];
+  for (let qi = q.length - 1, ti = i - 1; qi >= 0; qi--, ti--) {
+    ti = t.lastIndexOf(q[qi], ti);
+    at.unshift(ti);
+  }
+  return at;
+}
+
+function startsWord(t, i) {
+  return i === 0 || "/-_. ".includes(t[i - 1]);
 }
 
 // highlight is text as nodes, with the characters at the given positions

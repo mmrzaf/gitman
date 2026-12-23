@@ -147,7 +147,7 @@ git push -u origin {{.Branch}}</code></pre>
     {{- /* The ref leads, and in a narrow panel the rest of the line gives
          way before it: the ref's name is shortened, never hidden. */}}
     <p class="feed-text feed-push">
-      {{- if and $.ShowRepo .RepoName}}<a class="feed-repo" href="/{{.RepoName}}">{{.RepoName}}</a> <span>·</span> {{end}}
+      {{- if and $.ShowRepo .RepoName}}<a class="feed-repo" href="/{{.RepoName}}" title="{{.RepoName}}">{{.RepoName}}</a> <span>·</span> {{end}}
       {{- if gt .UpdateCount 1}}<span class="feed-rest">{{.UpdateCount}} refs pushed by {{template "person" .Actor}}</span>
       {{- else}}{{template "ref" (refModel .RefKind .RefName "")}} <span class="feed-rest">
         {{- if .IsDelete}}deleted by {{template "person" .Actor}}
@@ -184,7 +184,7 @@ git push -u origin {{.Branch}}</code></pre>
 {{define "commit-table"}}
 {{$repo := .Repo}}{{$refs := anyRefs .Rows}}{{$runs := anyRun .Rows}}
 <div class="table-scroll">
-  <table class="table table-cards">
+  <table class="table table-cards table-compact">
     <thead><tr>
       <th scope="col">Commit</th>
       {{- if $refs}}<th scope="col">Refs</th>{{end}}
@@ -194,12 +194,12 @@ git push -u origin {{.Branch}}</code></pre>
     <tbody>
     {{- range .Rows}}
       <tr>
-        <td data-label="Commit" class="cell-truncate"><div class="table-cell"><a href="/{{$repo.Name}}/commit/{{.Hash}}">{{.Subject}}</a>{{if .Merge}} <span class="chip">merge</span>{{end}}</div></td>
-        {{- if $refs}}<td data-label="Refs" class="cell-shrink"><div class="table-cell"><span class="cluster">{{range .Refs}}{{template "ref" (refModel .Kind .Name (commitsURL $repo.Name .Name ""))}}{{end}}</span></div></td>{{end}}
-        {{- if $runs}}<td data-label="Run" class="cell-shrink"><div class="table-cell">{{with .Run}}<a class="run-ref" href="/{{$repo.Name}}/runs/{{.Number}}">{{template "status" .Status}}<span>#{{.Number}}</span></a>{{else}}<span class="muted">—</span>{{end}}</div></td>{{end}}
-        <td data-label="Author" class="cell-shrink"><div class="table-cell">{{template "person" .Author.Name}}</div></td>
-        <td data-label="When" class="cell-shrink cell-muted"><div class="table-cell">{{template "time" .Author.When}}</div></td>
-        <td data-label="Hash" class="cell-shrink"><div class="table-cell">{{template "commit" (commitModel $repo.Name .Hash)}}</div></td>
+        <td data-label="Commit" class="cell-truncate cell-plain"><div class="table-cell"><a href="/{{$repo.Name}}/commit/{{.Hash}}" title="{{.Subject}}">{{.Subject}}</a>{{if .Merge}} <span class="chip">merge</span>{{end}}</div></td>
+        {{- if $refs}}<td data-label="Refs" class="cell-shrink cell-plain{{if not .Refs}} cell-none{{end}}"><div class="table-cell"><span class="cluster">{{range .Refs}}{{template "ref" (refModel .Kind .Name (commitsURL $repo.Name .Name ""))}}{{end}}</span></div></td>{{end}}
+        {{- if $runs}}<td data-label="Run" class="cell-shrink cell-plain{{if not .Run}} cell-none{{end}}"><div class="table-cell">{{with .Run}}<a class="run-ref" href="/{{$repo.Name}}/runs/{{.Number}}">{{template "status" .Status}}<span>#{{.Number}}</span></a>{{else}}<span class="muted">—</span>{{end}}</div></td>{{end}}
+        <td data-label="Author" class="cell-shrink cell-plain"><div class="table-cell">{{template "person" .Author.Name}}</div></td>
+        <td data-label="When" class="cell-shrink cell-muted cell-plain"><div class="table-cell">{{template "time" .Author.When}}</div></td>
+        <td data-label="Hash" class="cell-shrink cell-plain"><div class="table-cell">{{template "commit" (commitModel $repo.Name .Hash)}}</div></td>
       </tr>
     {{- end}}
     </tbody>
@@ -222,7 +222,8 @@ git push -u origin {{.Branch}}</code></pre>
     {{- else if eq .Kind "deployment"}}{{template "icon" "ship"}}
     {{- else if eq .Change "deleted"}}{{template "icon" "trash"}}
     {{- else}}{{template "icon" "push"}}{{end}}
-    <p class="feed-text">
+    {{- $oneRef := or (eq .Kind "run") (and (eq .Kind "push") (le .Count 1))}}
+    <p class="feed-text{{if $oneRef}} feed-push{{end}}">
       {{- if eq .Kind "event"}}
       {{actorLabel .Action .Actor .Detail}} {{eventText .Action .Detail}}
       {{- else if eq .Kind "refusal"}}
@@ -231,7 +232,7 @@ git push -u origin {{.Branch}}</code></pre>
       <span class="feed-reason">{{if .RefName}}{{template "ref" (refModel .RefKind .RefName "")}} {{else if .Ref}}<span class="mono">{{.Ref}}</span> {{end}}{{.Reason}}</span>
       {{- end}}
       {{- else if eq .Kind "run"}}
-      <a href="/{{$repo.Name}}/runs/{{.RunNumber}}">Run #{{.RunNumber}}</a> {{.RunStatus}} {{template "ref" (refModel .RefKind .RefName "")}}{{if .Actor}} <span class="muted">· {{template "person" .Actor}}{{with .Token}}, token {{.}}{{end}}</span>{{end}}
+      <span><a href="/{{$repo.Name}}/runs/{{.RunNumber}}">Run #{{.RunNumber}}</a> {{.RunStatus}}</span> {{template "ref" (refModel .RefKind .RefName "")}}{{if .Actor}} <span class="feed-rest muted">· {{template "person" .Actor}}{{with .Token}}, token {{.}}{{end}}</span>{{end}}
       {{- else if eq .Kind "deployment"}}
       {{template "person" .Actor}} deployed {{if ownVersion .Version .Commit}}<span class="version">{{.Version}}</span>{{else}}{{template "commit" (commitModel $repo.Name .Commit)}}{{end}} to <strong>{{.Target}}</strong>
       {{- else if gt .Count 1}}
@@ -239,11 +240,11 @@ git push -u origin {{.Branch}}</code></pre>
       {{template "person" .Actor}} {{.Change}} {{$count}} {{if eq $kind "tag"}}tags{{else}}branches{{end}}
       <span class="feed-reason">{{range .Names}}{{template "ref" (refModel $kind . "")}} {{end}}{{if gt $count $named}}<span class="muted">and {{sub $count $named}} more</span>{{end}}</span>
       {{- else}}
-      {{template "person" .Actor}} {{.Change}} {{template "ref" (refModel .RefKind .RefName "")}}
-      {{- if eq .Change "created"}} at {{template "commit" (commitModel $repo.Name .NewCommit)}}
-      {{- else if eq .Change "deleted"}} <span class="muted">(was {{template "commit" (commitModel $repo.Name .OldCommit)}})</span>
-      {{- else}} {{template "commit" (commitModel $repo.Name .OldCommit)}} <span class="muted" aria-hidden="true">→</span><span class="visually-hidden">to</span> {{template "commit" (commitModel $repo.Name .NewCommit)}}
-      {{- end}}
+      <span>{{template "person" .Actor}} {{.Change}}</span> {{template "ref" (refModel .RefKind .RefName "")}} <span class="feed-rest">
+      {{- if eq .Change "created"}}at {{template "commit" (commitModel $repo.Name .NewCommit)}}
+      {{- else if eq .Change "deleted"}}<span class="muted">(was {{template "commit" (commitModel $repo.Name .OldCommit)}})</span>
+      {{- else}}{{template "commit" (commitModel $repo.Name .OldCommit)}} <span class="muted" aria-hidden="true">→</span><span class="visually-hidden">to</span> {{template "commit" (commitModel $repo.Name .NewCommit)}}
+      {{- end}}</span>
       {{- end}}
     </p>
     {{- if eq .Kind "push"}}{{template "feed-runs" (refChangeRunsModel $repo.Name .)}}{{end}}
@@ -325,4 +326,32 @@ git push -u origin {{.Branch}}</code></pre>
 {{else}}
 <div class="panel">{{template "empty" (emptyModel "compare" "No changes" "" false)}}</div>
 {{end}}
+{{end}}
+
+{{/* deployed-version: what a target runs, by its tag when it has one and
+     always by its commit. */}}
+{{define "deployed-version"}}{{if ownVersion .Version .Commit}}<span class="version">{{.Version}}</span> {{end}}{{template "commit" (commitModel .Repo .Commit)}}{{end}}
+
+{{/* deployed-by: when, by whom and by which run. */}}
+{{define "deployed-by"}}{{template "time" .At}}{{if .Person}} by {{.Person}}{{end}}{{if .RunNumber}} <a href="/{{.Repo}}/runs/{{.RunNumber}}">#{{.RunNumber}}</a>{{end}}{{end}}
+
+{{/* deployed-state: whether what is live ended well, and how it compares
+     with the ref its target follows. */}}
+{{define "deployed-state"}}
+{{- if .Warning}}<a class="chip chip-failed" href="{{targetURL .Repo .Target}}">{{template "icon" "failed"}}{{.Warning}}</a> {{end}}
+{{- if eq .Outcome "running"}}<span class="chip">{{template "icon" "running"}}Run in progress</span> {{end}}
+{{- template "deployed-comparison" .}}
+{{- end}}
+
+{{/* deployed-comparison: what is live against the ref its target follows. */}}
+{{define "deployed-comparison"}}<span class="deployed-comparison">{{if .SinceURL}}<a href="{{.SinceURL}}">{{.Comparison.Label}}</a>{{else}}<span class="muted">{{.Comparison.Label}}</span>{{end}}{{if .FollowsName}} <span class="muted">vs {{.FollowsKind}} {{.FollowsName}}</span>{{end}}</span>{{end}}
+
+{{/* deploy-again: runs the whole pipeline of an earlier deployment. */}}
+{{define "deploy-again"}}
+<form method="post" action="/{{.Repo}}/deployments/{{.ID}}/again"
+      data-confirm="Deploy {{.Name}} to {{.Target}} again?"
+      data-confirm-detail="It runs the whole pipeline of {{.SourceKind}} {{.SourceName}} at {{short .Commit}}. {{.Target}} changes when that run reaches its deploy step. Data that later versions changed, such as a migrated database, stays as it is."
+      data-confirm-action="Deploy {{.Name}}" data-confirm-tone="primary">
+  <button type="submit" class="btn {{if .Primary}}btn-primary{{else}}btn-sm{{end}}" aria-label="Deploy {{.Name}} again">{{template "icon" "rerun"}}Deploy {{if .Primary}}{{.Name}} {{end}}again</button>
+</form>
 {{end}}

@@ -14,17 +14,21 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/mmrzaf/gitman/internal/ci"
 	"github.com/mmrzaf/gitman/internal/web"
 )
 
-// The run verbs: status, runs, wait, log and run. Each finds the Gitman
+// The run verbs: status, deployments, runs, wait, log and run. Each finds the Gitman
 // remote of the checkout it runs in (see remote.go).
 
 func runStatus(args []string) error { return verb(args, (*terminal).status) }
-func runRuns(args []string) error   { return verb(args, (*terminal).runs) }
-func runWait(args []string) error   { return verb(args, (*terminal).wait) }
-func runLog(args []string) error    { return verb(args, (*terminal).log) }
-func runRun(args []string) error    { return verb(args, (*terminal).run) }
+func runDeployments(args []string) error {
+	return verb(args, (*terminal).deployments)
+}
+func runRuns(args []string) error { return verb(args, (*terminal).runs) }
+func runWait(args []string) error { return verb(args, (*terminal).wait) }
+func runLog(args []string) error  { return verb(args, (*terminal).log) }
+func runRun(args []string) error  { return verb(args, (*terminal).run) }
 
 func verb(args []string, f func(*terminal, context.Context, []string) error) error {
 	ctx, stop := signalContext()
@@ -125,7 +129,7 @@ func (t *terminal) emit(v any) error {
 }
 
 func (t *terminal) status(ctx context.Context, args []string) error {
-	f := t.flags("status", "[--remote NAME] [--json]", "Show what is live on each target of this repository, and how far its ref is ahead.", true)
+	f := t.flags("status", "[--remote NAME] [--json]", "Show what is live on each target of this repository, how its run ended, and how far its ref is ahead.", true)
 	if err := f.parse(args, 0); err != nil {
 		return err
 	}
@@ -146,18 +150,75 @@ func (t *terminal) status(ctx context.Context, args []string) error {
 	}
 	w := tabwriter.NewWriter(t.out, 0, 2, 2, ' ', 0)
 	for _, d := range repo.Targets {
-		run := "run pruned"
-		if d.RunNumber > 0 {
-			run = fmt.Sprintf("run #%d", d.RunNumber)
+		fmt.Fprintf(w, "%s\t%s\t%s\tfrom %s %s\t%s\t%s\t%s\t%s\n", d.Target, ownVersion(d.Version, d.Commit), short(d.Commit),
+			d.SourceKind, d.SourceName, deployingRun(d.RunNumber, d.Outcome), orDash(d.DeployedBy), ago(d.DeployedAt), compared(d))
+	}
+	return w.Flush()
+}
+
+// ownVersion is a deployed version, unless it is only the commit's own
+// hash, which says nothing the commit column does not.
+func ownVersion(version, commit string) string {
+	if version == "" || strings.HasPrefix(commit, version) {
+		return "-"
+	}
+	return version
+}
+
+// deployingRun names the run that deployed a version and how it went
+// after that. An outcome that was never recorded is left unsaid.
+func deployingRun(number int64, outcome ci.DeployOutcome) string {
+	run := "run pruned"
+	if number > 0 {
+		run = fmt.Sprintf("run #%d", number)
+	}
+	switch outcome {
+	case ci.OutcomePassed:
+		return run + " passed"
+	case ci.OutcomeFailed:
+		return run + " FAILED after deploying"
+	case ci.OutcomeCancelled:
+		return run + " was STOPPED after deploying"
+	case ci.OutcomeRunning:
+		return run + " still running"
+	}
+	return run
+}
+
+func (t *terminal) deployments(ctx context.Context, args []string) error {
+	f := t.flags("deployments", "[--remote NAME] [--json] [target]",
+		"List what a target has run, newest first; the live version is marked with *.\n"+
+			"Without a target, the repository's first one. To go back to a version, give its run to gitman run --again.", true)
+	if err := f.parse(args, 1); err != nil {
+		return err
+	}
+	s, err := t.connect(ctx, f.remote)
+	if err != nil {
+		return err
+	}
+	path := "/deployments"
+	if target := f.Arg(0); target != "" {
+		path += "?target=" + url.QueryEscape(target)
+	}
+	var list web.DeploymentList
+	if err := s.get(ctx, s.repoPath(path), &list); err != nil {
+		return err
+	}
+	if f.json {
+		return t.emit(list)
+	}
+	if len(list.Deployments) == 0 {
+		fmt.Fprintf(t.out, "Nothing has been deployed from %s.\n", s.repo)
+		return nil
+	}
+	w := tabwriter.NewWriter(t.out, 0, 2, 2, ' ', 0)
+	for _, d := range list.Deployments {
+		mark := " "
+		if d.Live {
+			mark = "*"
 		}
-		// A version that is only the commit's own hash says nothing the
-		// commit column does not.
-		version := d.Version
-		if version == "" || strings.HasPrefix(d.Commit, version) {
-			version = "-"
-		}
-		fmt.Fprintf(w, "%s\t%s\t%s\tfrom %s %s\t%s\t%s\t%s\t%s\n", d.Target, version, short(d.Commit),
-			d.SourceKind, d.SourceName, run, orDash(d.DeployedBy), ago(d.DeployedAt), compared(d))
+		fmt.Fprintf(w, "%s %s\t%s\t%s\tfrom %s %s\t%s\t%s\t%s\n", mark, d.Target, ownVersion(d.Version, d.Commit), short(d.Commit),
+			d.SourceKind, d.SourceName, deployingRun(d.RunNumber, d.Outcome), orDash(d.DeployedBy), ago(d.DeployedAt))
 	}
 	return w.Flush()
 }
@@ -192,7 +253,15 @@ func commits(n int) string {
 }
 
 func (t *terminal) runs(ctx context.Context, args []string) error {
-	f := t.flags("runs", "[--remote NAME] [--json]", "List this repository's recent runs, newest first.", true)
+	f := t.flags("runs", "[--remote NAME] [--json] [--status STATUS] [--ref REF] [--target TARGET]",
+		"List this repository's recent runs, newest first.", true)
+	query := url.Values{}
+	filter := func(name, usage string) {
+		f.Func(name, usage, func(value string) error { query.Set(name, value); return nil })
+	}
+	filter("status", "only runs with this `status`: queued, running, passed, failed or cancelled")
+	filter("ref", "only runs of this branch or tag (`ref`)")
+	filter("target", "only runs for this deployment `target`")
 	if err := f.parse(args, 0); err != nil {
 		return err
 	}
@@ -201,14 +270,22 @@ func (t *terminal) runs(ctx context.Context, args []string) error {
 		return err
 	}
 	var list web.RunList
-	if err := s.get(ctx, s.repoPath("/runs"), &list); err != nil {
+	path := "/runs"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	if err := s.get(ctx, s.repoPath(path), &list); err != nil {
 		return err
 	}
 	if f.json {
 		return t.emit(list)
 	}
 	if len(list.Runs) == 0 {
-		fmt.Fprintln(t.out, "No runs yet.")
+		if len(query) > 0 {
+			fmt.Fprintln(t.out, "No runs match.")
+		} else {
+			fmt.Fprintln(t.out, "No runs yet.")
+		}
 		return nil
 	}
 	w := tabwriter.NewWriter(t.out, 0, 2, 2, ' ', 0)

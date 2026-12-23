@@ -26,6 +26,10 @@ const (
 	StatusCancelled Status = "cancelled"
 )
 
+// Statuses are all the states of a run, in the order it can pass through
+// them.
+var Statuses = []Status{StatusQueued, StatusRunning, StatusPassed, StatusFailed, StatusCancelled}
+
 // StepStatus is a step's state.
 type StepStatus string
 
@@ -180,12 +184,30 @@ type RunDetail struct {
 	AllowSecrets bool
 	// CancelRequested is set while a running run is being stopped.
 	CancelRequested bool
+	// WaitReason is what last held the run while it was queued, as a
+	// clause, and is empty for one that started promptly.
+	WaitReason string
 	// Variables are the instance variables the run was created with.
 	Variables []RunVariable
 	Steps     []StepDetail
 	// Results holds the key=value lines the run wrote to
 	// $GITMAN_SUMMARY, in key order.
 	Results []SummaryEntry
+}
+
+// noticeableWait is the shortest wait worth explaining once it is over.
+const noticeableWait = 15 * time.Second
+
+// Waited is how long the run was queued before it started, or zero when it
+// started promptly or never did.
+func (r *RunDetail) Waited() time.Duration {
+	if r.StartedAt == nil {
+		return 0
+	}
+	if waited := r.StartedAt.Sub(r.QueuedAt); waited >= noticeableWait {
+		return waited
+	}
+	return 0
 }
 
 // Finished reports whether the run has ended.

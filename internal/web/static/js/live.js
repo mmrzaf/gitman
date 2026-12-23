@@ -55,6 +55,11 @@ function restoreScroll(region, state) {
   }
 }
 
+// inUse is what a person is in the middle of: a question being confirmed, an
+// open menu, an open dialog. Replacing the region under it would take the
+// form away from the button about to be pressed, which then does nothing.
+const inUse = "form[data-confirming], [data-menu][open], dialog[open]";
+
 function announcements(root) {
   return [...root.querySelectorAll("[data-announce]")].map((node) => node.dataset.announce);
 }
@@ -74,6 +79,8 @@ if (!main || !("EventSource" in window)) {
   let refreshing = false;
   let dirty = false;
   let lastRefresh = 0;
+  // Whether a region was left as it was because it was in use.
+  let heldBack = false;
   let retryDelay = 3000;
 
   const scheduleRefresh = () => {
@@ -112,6 +119,11 @@ if (!main || !("EventSource" in window)) {
   };
   connect();
 
+  // What was held back is brought up to date once the person is done.
+  for (const type of ["close", "toggle"]) {
+    document.addEventListener(type, () => { if (heldBack) scheduleRefresh(); }, true);
+  }
+
   async function refresh() {
     // Only the newest refresh may change the page: an older one that
     // answers late must not put back what a newer one already replaced.
@@ -123,14 +135,21 @@ if (!main || !("EventSource" in window)) {
     const timeout = setTimeout(() => controller.abort(), 10000);
     try {
     const mine = ++latest;
+    const address = location.href;
     let response, text;
     try {
-      response = await fetch(location.href, { headers: { Accept: "text/html", "X-Gitman-Refresh": "regions" }, signal: controller.signal });
+      response = await fetch(address, { headers: { Accept: "text/html", "X-Gitman-Refresh": "regions" }, signal: controller.signal });
       text = await response.text();
     } catch {
       return;
     }
     if (mine !== latest || !response.ok) return;
+    // The view changed meanwhile, as when a list was filtered: this answer
+    // is about the one that is gone.
+    if (address !== location.href) {
+      dirty = true;
+      return;
+    }
     // Sent to sign in: this page's session has ended, so show that.
     if (response.redirected) {
       location.reload();
@@ -148,9 +167,14 @@ if (!main || !("EventSource" in window)) {
       return;
     }
     const before = announcements(document);
+    heldBack = false;
     for (const region of document.querySelectorAll("[data-live-region]")) {
       const replacement = fresh.querySelector(`[data-live-region="${region.dataset.liveRegion}"]`);
       if (!replacement) continue;
+      if (region.querySelector(inUse)) {
+        heldBack = true;
+        continue;
+      }
       const focused = region.contains(document.activeElement) ? focusKey(region, document.activeElement) : null;
       const scrolled = scrollState(region);
       const imported = document.importNode(replacement, true);
@@ -162,7 +186,7 @@ if (!main || !("EventSource" in window)) {
     const changed = announcements(document).filter((words) => !before.includes(words));
     if (changed.length) announce(changed.join(". "));
     // A finished run has nothing left to update.
-    if (!fresh.querySelector("main[data-live-events]")) {
+    if (!heldBack && !fresh.querySelector("main[data-live-events]")) {
       source.close();
       setStatus("done");
     }

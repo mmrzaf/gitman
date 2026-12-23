@@ -42,12 +42,13 @@ credentials, as Git sends it, a token reaches only:
 - `GET /{repo}`: the repository's targets, deployments and refs;
 - `GET /{repo}/runs`, `GET /{repo}/runs/{n}`, `GET /{repo}/runs/{n}/log`;
 - `POST /{repo}/runs`, `POST /{repo}/runs/{n}/again`, `POST /{repo}/runs/{n}/cancel`;
+- `GET /{repo}/deployments` and `POST /{repo}/deployments/{id}/again`;
 - `GET /events`, the live stream those pages follow.
 
 Every other page ignores the `Authorization` header and answers as it would a
 signed-out browser: the account page where tokens are made, settings, secrets,
 variables, people and every other admin page. A read token can read these
-routes; the three POSTs take a write token, and then the same right to push to
+routes; the four POSTs take a write token, and then the same right to push to
 the run's ref that the page's buttons take. A token limited to some
 repositories finds every other repository missing, exactly as a repository
 nobody can read. A request that carries a token never reads, clears or gets a

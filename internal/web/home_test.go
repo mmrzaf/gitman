@@ -30,7 +30,7 @@ func TestHomeListsRepositoriesAndWhatIsDeployed(t *testing.T) {
 	expect(t, resp, body, http.StatusOK, `id="repos-title"`, "Nothing in it", "Nothing pushed yet", "Update README",
 		`id="deployments-title"`, "Nothing deployed yet", "Nothing needs attention", `data-live-region="attention"`,
 		`data-live-scroll="repos"`, `data-live-scroll="timeline"`)
-	if strings.Contains(body, `<th scope="col">Last run</th>`) || strings.Contains(body, `<th scope="col">Comparison</th>`) {
+	if strings.Contains(body, `<th scope="col">Last run</th>`) || strings.Contains(body, `<th scope="col">State</th>`) {
 		t.Error("Home has a column with nothing in it")
 	}
 
@@ -49,7 +49,7 @@ func TestHomeListsRepositoriesAndWhatIsDeployed(t *testing.T) {
 
 	resp, body = b.do(http.MethodGet, "/", nil, nil)
 	expect(t, resp, body, http.StatusOK, `<th scope="col">Last run</th>`, "passed", "<span>#2</span>", `id="deployments-title"`,
-		`<th scope="col">Comparison</th>`)
+		`<th scope="col">State</th>`)
 	// The repository's row: its latest commit, which leads to it, and its run.
 	row := body[strings.Index(body, `href="/storefront">storefront</a>`):]
 	row = row[:strings.Index(row, "</tr>")]
@@ -62,7 +62,7 @@ func TestHomeListsRepositoriesAndWhatIsDeployed(t *testing.T) {
 	// is up to date with main. A release tag must not be compared to main.
 	list := body[strings.Index(body, `id="deployments-title"`):]
 	list = list[:strings.Index(list, "</section>")]
-	production, staging := strings.Index(list, ">production</div></td>"), strings.Index(list, ">staging</div></td>")
+	production, staging := strings.Index(list, ">production</a>"), strings.Index(list, ">staging</a>")
 	if production < 0 || staging < 0 || production > staging {
 		t.Errorf("the deployments are not one row per target, in order:\n%s", list)
 	}

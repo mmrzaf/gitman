@@ -6,6 +6,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -29,7 +31,7 @@ func TestWorkspaceBudgetIncludesMetadataButDoesNotFollowSymlinks(t *testing.T) {
 	if err != nil || used != 20 {
 		t.Fatalf("usage = %d, %v", used, err)
 	}
-	if _, err := workspaceUsage(t.Context(), root, 19); !errors.Is(err, errDiskBudget) {
+	if _, err := workspaceUsage(t.Context(), root, 19); !errors.Is(err, errWorkspaceBudget) {
 		t.Fatalf("budget was ignored: %v", err)
 	}
 }
@@ -76,14 +78,15 @@ func TestMonitorDiskSkipsAWalkThatOutlivesItsCheck(t *testing.T) {
 			<-check.Done()
 			return 0, check.Err()
 		}
-		return 0, errDiskBudget
+		return 0, errWorkspaceBudget
 	}
-	monitorDiskWith(ctx, t.TempDir(), t.TempDir(), config.Resources{}, func(cause error) {
+	monitorDiskWith(ctx, t.TempDir(), t.TempDir(), config.Resources{}, func() bool { return false }, func(cause error) {
 		stopped <- cause
 	}, 20*time.Millisecond, usage)
 	select {
 	case cause := <-stopped:
-		if !errors.Is(cause, errDiskBudget) {
+		var limit overLimit
+		if !errors.As(cause, &limit) || limit.reason != "The run's workspace grew past its 10 GiB limit." {
 			t.Fatalf("stopped for %v, want the real disk budget", cause)
 		}
 	default:
@@ -91,6 +94,35 @@ func TestMonitorDiskSkipsAWalkThatOutlivesItsCheck(t *testing.T) {
 	}
 	if calls < 2 {
 		t.Fatalf("usage called %d times, want at least 2", calls)
+	}
+}
+
+// A deploy stopped halfway can leave an application down, so a breach
+// during the deploy step stops the run only once that step is over.
+func TestMonitorDiskLetsADeployFinish(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var checks, stops atomic.Int32
+	deploying := func() bool { return checks.Load() < 4 }
+	monitorDiskWith(ctx, t.TempDir(), t.TempDir(), config.Resources{}, deploying, func(error) { stops.Add(1) },
+		time.Millisecond, func(context.Context, string, int64) (int64, error) {
+			checks.Add(1)
+			return 0, errWorkspaceBudget
+		})
+	if checks.Load() != 4 || stops.Load() != 1 {
+		t.Fatalf("stopped %d times after %d checks, want once, at the first check after the deploy", stops.Load(), checks.Load())
+	}
+}
+
+func TestDiskStopCauseNamesTheLimit(t *testing.T) {
+	resources := config.Resources{WorkspaceGiB: 10, DiskReserveGiB: 5}
+	got := diskStopCause(reserveError{available: 4 << 30, reserve: 5 << 30}, resources).Error()
+	if want := "The worker's disk ran low: 4.0 GiB free, below the 5.0 GiB kept in reserve."; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	// An error of the host's own is not shown to every signed-in person.
+	if got := diskStopCause(fs.ErrPermission, resources).Error(); strings.Contains(got, "permission") {
+		t.Fatalf("reason leaks the host's error: %q", got)
 	}
 }
 

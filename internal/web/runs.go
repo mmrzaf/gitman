@@ -39,6 +39,10 @@ type runPage struct {
 	// Block is why a queued run is not starting; nil when it is only
 	// waiting its turn.
 	Block *ci.Blocker
+	// Shipped says what a run that did not pass had already deployed, and
+	// whether that is what its target runs now; empty when it deployed
+	// nothing.
+	Shipped string
 }
 
 // logLine is one numbered line of a step's output. Numbers count from
@@ -97,12 +101,18 @@ type runsPage struct {
 	// for the "Run" dialog; Dialog is "run-new" when it is open.
 	Runnable []runnableRef
 	Dialog   string
+	// RunRef is the ref the Run dialog keeps selected, and RunError why
+	// the last attempt to run it was refused.
+	RunRef   string
+	RunError *runRefusalView
 	// Before is the ?before= value that produced this page, for the
 	// "Older" link to keep going from.
 	Before int64
-	// Commit is the ?commit= value that limits the page to one commit's
-	// runs; empty for all of them.
-	Commit string
+	// Filter is what the address limits the page to, and Targets what its
+	// form offers to choose from.
+	Filter  ci.RunFilter
+	Targets []string
+	Refs    []reposvc.IndexedRef
 	// More is the run number the "Older" link continues from, or 0 when
 	// this is the last page.
 	More int64
@@ -121,17 +131,86 @@ func anyRan(runs []ci.Summary) bool {
 	return slices.ContainsFunc(runs, func(r ci.Summary) bool { return r.Ran() })
 }
 
-// OlderURL is where the next, older page of runs is, keeping the commit
-// filter; empty on the last page.
+// Filtered reports whether the page leaves any runs out.
+func (p runsPage) Filtered() bool { return p.Filter != ci.RunFilter{} }
+
+// ShowsRef reports whether the filter is on this ref.
+func (p runsPage) ShowsRef(kind git.Kind, name string) bool {
+	return p.Filter.RefName == name && (p.Filter.RefKind == "" || p.Filter.RefKind == kind)
+}
+
+// UnlistedRef is the filter's ref when the repository no longer has it, so
+// the form still shows what the list is limited to.
+func (p runsPage) UnlistedRef() string {
+	if p.Filter.RefName == "" || slices.ContainsFunc(p.Refs, func(ref reposvc.IndexedRef) bool { return p.ShowsRef(ref.Kind, ref.Name) }) {
+		return ""
+	}
+	return filterQuery(ci.RunFilter{RefKind: p.Filter.RefKind, RefName: p.Filter.RefName}).Get("ref")
+}
+
+// OlderURL is where the next, older page of runs is, keeping the filter;
+// empty on the last page.
 func (p runsPage) OlderURL() string {
 	if p.More == 0 {
 		return ""
 	}
-	q := url.Values{"before": {strconv.FormatInt(p.More, 10)}}
-	if p.Commit != "" {
-		q.Set("commit", p.Commit)
-	}
+	q := filterQuery(p.Filter)
+	q.Set("before", strconv.FormatInt(p.More, 10))
 	return "/" + p.Repo.Name + "/runs?" + q.Encode()
+}
+
+// AnyCommitURL is the page without its commit filter.
+func (p runsPage) AnyCommitURL() string {
+	f := p.Filter
+	f.Commit = ""
+	return p.filteredURL(f)
+}
+
+// NewestURL is the first page of the same list; empty on it.
+func (p runsPage) NewestURL() string {
+	if p.Before == 0 {
+		return ""
+	}
+	return p.filteredURL(p.Filter)
+}
+
+func (p runsPage) filteredURL(f ci.RunFilter) string {
+	path := "/" + p.Repo.Name + "/runs"
+	if q := filterQuery(f); len(q) > 0 {
+		path += "?" + q.Encode()
+	}
+	return path
+}
+
+func filterQuery(f ci.RunFilter) url.Values {
+	q := url.Values{}
+	ref := f.RefName
+	if f.RefKind != "" {
+		ref = git.FullName(f.RefKind, f.RefName)
+	}
+	for key, value := range map[string]string{"commit": f.Commit, "status": string(f.Status), "ref": ref, "target": f.Target} {
+		if value != "" {
+			q.Set(key, value)
+		}
+	}
+	return q
+}
+
+// runFilterFrom reads the filter an address asks for. ref is a branch or
+// tag by its short name, or by its full one where both exist.
+func runFilterFrom(r *http.Request) (ci.RunFilter, error) {
+	q := r.URL.Query()
+	f := ci.RunFilter{Commit: q.Get("commit"), Status: ci.Status(q.Get("status")), RefName: q.Get("ref"), Target: q.Get("target")}
+	if f.Commit != "" && !git.IsHash(f.Commit) {
+		return f, apperr.New(apperr.KindInvalid, "Give a commit by its full hash.")
+	}
+	if f.Status != "" && !slices.Contains(ci.Statuses, f.Status) {
+		return f, apperr.New(apperr.KindInvalid, fmt.Sprintf("There is no run status %q.", f.Status))
+	}
+	if kind, name, ok := git.SplitFullName(f.RefName); ok {
+		f.RefKind, f.RefName = kind, name
+	}
+	return f, nil
 }
 
 // LiveEvents keeps the Runs page's in-progress rows current.
@@ -143,32 +222,79 @@ func (a *App) runs(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
-	commit := r.URL.Query().Get("commit")
-	if commit != "" && !git.IsHash(commit) {
-		return apperr.New(apperr.KindInvalid, "Give a commit by its full hash.")
-	}
-	runs, err := a.ci.RunsForRepo(r.Context(), repo.ID, commit, before, runsPageSize)
+	filter, err := runFilterFrom(r)
 	if err != nil {
 		return err
 	}
-	page := runsPage{repoFrame: repoFrame{Repo: repo, Section: "runs"}, Runs: runs, Before: before, Commit: commit}
-	if len(runs) == runsPageSize {
-		page.More = runs[len(runs)-1].Number
+	page, err := a.runsBase(r, repo, before, filter)
+	if err != nil {
+		return err
 	}
 	if wantsJSON(r) {
 		writeJSON(w, http.StatusOK, a.runListJSON(page))
 		return nil
 	}
-	if page.Runnable, err = a.runnableRefs(r, repo); err != nil {
+	if err := a.fillRunsPage(r, repo, &page); err != nil {
 		return err
 	}
 	if len(page.Runnable) > 0 {
 		page.Dialog = dialogFrom(r, "run-new")
 	}
-	if page.Subjects, err = a.commitSubjects(r.Context(), repo, runs); err != nil {
+	a.render(w, r, http.StatusOK, "runs", repo.Name+" runs", page)
+	return nil
+}
+
+// runsBase loads the page of runs the Runs page lists, without the ref
+// picker and commit subjects that only its HTML form needs.
+func (a *App) runsBase(r *http.Request, repo *reposvc.Repo, before int64, filter ci.RunFilter) (runsPage, error) {
+	runs, err := a.ci.RunsForRepo(r.Context(), repo.ID, filter, before, runsPageSize)
+	if err != nil {
+		return runsPage{}, err
+	}
+	page := runsPage{repoFrame: repoFrame{Repo: repo, Section: "runs"}, Runs: runs, Before: before, Filter: filter}
+	if len(runs) == runsPageSize {
+		page.More = runs[len(runs)-1].Number
+	}
+	return page, nil
+}
+
+// fillRunsPage adds what only the HTML page shows: the choices of its
+// filter and of the Run dialog, and the subject of each run's commit.
+func (a *App) fillRunsPage(r *http.Request, repo *reposvc.Repo, page *runsPage) error {
+	var err error
+	if page.Refs, err = a.repos.ListRefs(r.Context(), repo.ID); err != nil {
 		return err
 	}
-	a.render(w, r, http.StatusOK, "runs", repo.Name+" runs", page)
+	rules, err := a.repos.ListRules(r.Context(), repo.ID)
+	if err != nil {
+		return err
+	}
+	page.Runnable = runnableRefsFor(r, repo, page.Refs, rules)
+	if page.Targets, err = a.ci.RunTargets(r.Context(), repo.ID); err != nil {
+		return err
+	}
+	if page.Subjects, err = a.commitSubjects(r.Context(), repo, page.Runs); err != nil {
+		return err
+	}
+	return nil
+}
+
+// rerenderRunsRefused shows the Runs page again with the Run dialog open,
+// its ref kept selected and the reason it was refused. A form error stays
+// in the form instead of replacing the page with an error page.
+func (a *App) rerenderRunsRefused(w http.ResponseWriter, r *http.Request, repo *reposvc.Repo, ref string, refusal *runRefusal) error {
+	page, err := a.runsBase(r, repo, 0, ci.RunFilter{})
+	if err != nil {
+		return err
+	}
+	if err := a.fillRunsPage(r, repo, &page); err != nil {
+		return err
+	}
+	page.Dialog = "run-new"
+	page.RunRef = ref
+	view := refusal.view(repo.Name, personFrom(r).IsAdmin)
+	page.RunError = &view
+	a.render(w, r, http.StatusUnprocessableEntity, "runs", repo.Name+" runs", page)
 	return nil
 }
 
@@ -262,6 +388,13 @@ func (a *App) runView(w http.ResponseWriter, r *http.Request) error {
 		}
 		page.Duration = end.Sub(*run.StartedAt).Round(time.Second)
 	}
+	if run.Deployed && (run.Status == ci.StatusFailed || run.Status == ci.StatusCancelled) {
+		live, err := a.ci.LiveForRepo(r.Context(), repo.ID)
+		if err != nil {
+			return err
+		}
+		page.Shipped = shipped(run, live)
+	}
 	if page.Block, err = a.heldBy(r.Context(), run); err != nil {
 		return err
 	}
@@ -280,6 +413,17 @@ func (a *App) runView(w http.ResponseWriter, r *http.Request) error {
 	}
 	a.render(w, r, http.StatusOK, "run", fmt.Sprintf("#%d · %s", run.Number, repo.Name), page)
 	return nil
+}
+
+// shipped words what a run that did not pass left behind on its target.
+func shipped(run *ci.RunDetail, live []ci.Deployment) string {
+	version := versionName(ci.Deployment{Version: run.Version, Commit: run.Commit})
+	for _, d := range live {
+		if d.Target == run.Target && d.RunNumber == run.Number {
+			return fmt.Sprintf("%s runs %s now: the deploy step had already succeeded.", run.Target, version)
+		}
+	}
+	return fmt.Sprintf("The deploy step had already put %s on %s; a later run has replaced it.", version, run.Target)
 }
 
 // runLog serves one step's whole output as plain text, exactly as
@@ -388,7 +532,19 @@ func (a *App) runAgain(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return a.startRun(w, r, repo, run.Commit, run.RefKind, run.RefName)
+	err = a.startRun(w, r, repo, run.Commit, run.RefKind, run.RefName)
+	var refusal *runRefusal
+	if errors.As(err, &refusal) {
+		message := refusal.plainMessage(repo.Name, personFrom(r).IsAdmin)
+		if wantsJSON(r) {
+			return apperr.New(apperr.KindInvalid, message)
+		}
+		// A refused re-run returns to the run it was asked from; unlike
+		// the Run dialog it has no form to show the reason in.
+		a.redirect(w, r, runPath(repo.Name, run.Number), flashError, message)
+		return nil
+	}
+	return err
 }
 
 // runnableRef is a branch or tag the signed-in person may run.
@@ -399,34 +555,43 @@ type runnableRef struct {
 	// refs/tags/....
 	FullName  string
 	IsDefault bool
+	// Note is what the ref's rule lacks that can block its pipeline:
+	// "no rule", "no Docker", "no deploy" or both of the last two.
+	Note string
 }
 
-// runnableRefs lists the branches and tags the signed-in person may
-// start a run of — those they may push to — in the order a picker shows
+// Label is the ref as the Run picker lists it, with its default mark and
+// any rule limitation.
+func (r runnableRef) Label() string {
+	notes := make([]string, 0, 2)
+	if r.IsDefault {
+		notes = append(notes, "default")
+	}
+	if r.Note != "" {
+		notes = append(notes, r.Note)
+	}
+	if len(notes) == 0 {
+		return r.Name
+	}
+	return r.Name + " (" + strings.Join(notes, ", ") + ")"
+}
+
+// runnableRefsFor lists the branches and tags the signed-in person may
+// start a run of, those they may push to, in the order a picker shows
 // them: the default branch, the other branches by name, then tags, most
 // recently moved first.
-func (a *App) runnableRefs(r *http.Request, repo *reposvc.Repo) ([]runnableRef, error) {
-	indexed, err := a.repos.ListRefs(r.Context(), repo.ID)
-	if err != nil {
-		return nil, err
-	}
-	rules, err := a.repos.ListRules(r.Context(), repo.ID)
-	if err != nil {
-		return nil, err
-	}
-	return runnableRefsFor(r, repo, indexed, rules), nil
-}
-
 func runnableRefsFor(r *http.Request, repo *reposvc.Repo, indexed []reposvc.IndexedRef, rules []reposvc.Rule) []runnableRef {
 	person := personFrom(r)
 	var branches, tags []runnableRef
 	for _, ref := range indexed {
-		if !reposvc.Evaluate(rules, ref.Kind, ref.Name, person.ID, person.IsAdmin, repo.DefaultPushPolicy, repo.DefaultPushPeople).CanPush {
+		decision := reposvc.Evaluate(rules, ref.Kind, ref.Name, person.ID, person.IsAdmin, repo.DefaultPushPolicy, repo.DefaultPushPeople)
+		if !decision.CanPush {
 			continue
 		}
 		rr := runnableRef{
 			Kind: ref.Kind, Name: ref.Name, FullName: git.FullName(ref.Kind, ref.Name),
 			IsDefault: ref.Kind == git.KindBranch && ref.Name == repo.DefaultBranch,
+			Note:      refRuleNote(decision),
 		}
 		if ref.Kind == git.KindTag {
 			tags = append(tags, rr)
@@ -441,6 +606,23 @@ func runnableRefsFor(r *http.Request, repo *reposvc.Repo, indexed []reposvc.Inde
 		return branches[i].Name < branches[j].Name
 	})
 	return append(branches, tags...)
+}
+
+// refRuleNote names what a ref's rule lacks that can stop its pipeline:
+// no rule at all, or a rule without Docker or deployment. Secrets never
+// stop a run, so they are left out.
+func refRuleNote(d reposvc.Decision) string {
+	if d.MatchedRule == nil {
+		return "no rule"
+	}
+	var missing []string
+	if !d.AllowDocker {
+		missing = append(missing, "no Docker")
+	}
+	if !d.AllowDeploy {
+		missing = append(missing, "no deploy")
+	}
+	return strings.Join(missing, ", ")
 }
 
 // runRef starts a run of a branch or tag's current commit, exactly as a
@@ -463,7 +645,15 @@ func (a *App) runRef(w http.ResponseWriter, r *http.Request) error {
 	}
 	for _, ref := range refs {
 		if ref.Kind == kind && ref.Name == name {
-			return a.startRun(w, r, repo, ref.Commit, kind, name)
+			err := a.startRun(w, r, repo, ref.Commit, kind, name)
+			var refusal *runRefusal
+			if errors.As(err, &refusal) {
+				if wantsJSON(r) {
+					return apperr.New(apperr.KindInvalid, refusal.plainMessage(repo.Name, personFrom(r).IsAdmin))
+				}
+				return a.rerenderRunsRefused(w, r, repo, git.FullName(kind, name), refusal)
+			}
+			return err
 		}
 	}
 	return notFound("%s has no %s named \u201c%s\u201d.", repo.Name, kind, name)
@@ -484,6 +674,69 @@ func (a *App) mayRun(r *http.Request, repo *reposvc.Repo, kind git.Kind, name, a
 		return decision, apperr.New(apperr.KindForbidden, fmt.Sprintf("You may not push to %s %s, so you may not %s.", kind, name, action))
 	}
 	return decision, nil
+}
+
+// runRefusal is a manual run refused before it starts because the ref's
+// rule does not allow what the pipeline needs. Rule is nil when no rule
+// matches the ref at all.
+type runRefusal struct {
+	Reason string
+	Kind   git.Kind
+	Name   string
+	Rule   *reposvc.Rule
+}
+
+func (e *runRefusal) Error() string { return e.Reason }
+
+// runRefusalView is a refusal as the Run dialog and notices show it: the
+// reason, and what an admin can do about it. ActionURL is empty for
+// people who cannot edit rules.
+type runRefusalView struct {
+	Reason    string
+	Action    string
+	ActionURL string
+}
+
+// sentence is the refusal as one plain sentence, for a toast or an error
+// response.
+func (v runRefusalView) sentence() string {
+	return v.Reason + " " + v.Action + ", or choose another ref."
+}
+
+// plainMessage is the refusal as text for a notice or JSON error.
+func (e *runRefusal) plainMessage(repoName string, isAdmin bool) string {
+	return "Run not started: " + e.view(repoName, isAdmin).sentence()
+}
+
+// view words the refusal for a person: admins get the link to add or edit
+// the rule, everyone else is told to ask an admin.
+func (e *runRefusal) view(repoName string, isAdmin bool) runRefusalView {
+	v := runRefusalView{Reason: e.Reason}
+	if e.Rule == nil {
+		ref := fmt.Sprintf("%s \u201c%s\u201d", e.Kind, e.Name)
+		if isAdmin {
+			v.Action = "Add a rule for " + ref
+			v.ActionURL = ruleLink(repoName, "rule-new", e.Kind, e.Name)
+		} else {
+			v.Action = "Ask an admin to add a rule for " + ref
+		}
+		return v
+	}
+	ref := fmt.Sprintf("%s \u201c%s\u201d", e.Rule.Kind, e.Rule.Pattern)
+	if isAdmin {
+		v.Action = "Edit the rule for " + ref
+		v.ActionURL = ruleLink(repoName, "rule-edit", e.Rule.Kind, e.Rule.Pattern)
+	} else {
+		v.Action = "Ask an admin to change the rule for " + ref
+	}
+	return v
+}
+
+// ruleLink is the settings address that opens the rule for a branch or
+// tag, new or being edited, with kind and pattern filled in.
+func ruleLink(repoName, dialog string, kind git.Kind, pattern string) string {
+	q := url.Values{"tab": {"rules"}, "dialog": {dialog}, "kind": {string(kind)}, "pattern": {pattern}}
+	return "/" + repoName + "/settings?" + q.Encode()
 }
 
 // startRun starts a run by hand. Running a ref's pipeline needs the same
@@ -511,7 +764,7 @@ func (a *App) startRun(w http.ResponseWriter, r *http.Request, repo *reposvc.Rep
 		// the person needs the record and the push path reports the same
 		// reason. Only a rule/decision failure is refused before creation.
 		if _, parseErr := ci.Parse(data); parseErr == nil {
-			return apperr.New(apperr.KindInvalid, "Run not started: "+reason+" Add a rule in Settings → Ref rules, or choose a ref whose rule allows it.")
+			return &runRefusal{Reason: reason, Kind: kind, Name: name, Rule: decision.MatchedRule}
 		}
 	}
 	run, err := a.ci.Start(r.Context(), ci.StartParams{
@@ -567,7 +820,10 @@ type Run struct {
 	// Waiting is why a queued run is not starting yet, as the Run page says
 	// it; empty when it is only waiting its turn.
 	Waiting string `json:"waiting"`
-	Steps   []Step `json:"steps"`
+	// Waited is what held a run that has since started, as a clause; empty
+	// for one that started promptly.
+	Waited string `json:"waited"`
+	Steps  []Step `json:"steps"`
 }
 
 // Step is one step of a run.
@@ -626,6 +882,9 @@ func (a *App) runJSON(repo *reposvc.Repo, run *ci.RunDetail, block *ci.Blocker) 
 	out := Run{RunSummary: a.runSummaryJSON(run.Summary), Version: run.Version, CancelRequested: run.CancelRequested, Steps: []Step{}}
 	if block != nil {
 		out.Waiting = block.Message()
+	}
+	if run.Waited() > 0 {
+		out.Waited = run.WaitReason
 	}
 	for _, st := range run.Steps {
 		out.Steps = append(out.Steps, Step{

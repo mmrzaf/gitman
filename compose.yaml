@@ -126,7 +126,9 @@ services:
     # behind are failed after the heartbeat timeout.
     healthcheck:
       disable: true
-    stop_grace_period: 60s
+    # A stopping worker finishes the run it is on, for up to 30 minutes, so
+    # replacing it does not cut a deployment in half.
+    stop_grace_period: 31m
 
 volumes:
   database:

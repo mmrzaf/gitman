@@ -23,7 +23,7 @@ func TestRetentionSeparatesLogsActiveHeadAndLatestDeployment(t *testing.T) {
 		`INSERT INTO refs(repo_id,kind,name,commit_hash) SELECT repo_id,ref_kind,ref_name,commit_hash FROM runs WHERE id='head'`,
 		`INSERT INTO steps(id,run_id,index,name,status,finished_at,log_bytes,log_lines) VALUES('step','head',0,'test','passed',now()-interval '200 days',6,1)`,
 		`INSERT INTO step_logs(step_id,sequence,content,byte_len,line_count) VALUES('step',0,E'hello\n',6,1)`,
-		`INSERT INTO deployments(id,repo_id,target,version,commit_hash,created_at) VALUES('latest','r1','production','v2','abc',now()-interval '400 days'),('old','r1','production','v1','abc',now()-interval '500 days')`,
+		`INSERT INTO deployments(id,repo_id,target,version,commit_hash,created_at) VALUES('latest','r1','production','v2','abc',now()-interval '400 days'),('previous','r1','production','v1','abd',now()-interval '500 days'),('old','r1','production','v0','abe',now()-interval '600 days')`,
 		`INSERT INTO events(id,repo_id,action,created_at) VALUES('old-audit','r1','rule.saved',now()-interval '400 days')`,
 	} {
 		if _, err := db.Pool.Exec(ctx, q); err != nil {
@@ -37,7 +37,7 @@ func TestRetentionSeparatesLogsActiveHeadAndLatestDeployment(t *testing.T) {
 	if err := db.Q.QueryRow(ctx, `SELECT (SELECT count(*) FROM runs WHERE id='head'),(SELECT count(*) FROM runs WHERE id='deleted'),(SELECT count(*) FROM step_logs),(SELECT count(*) FROM steps WHERE logs_expired_at IS NOT NULL),(SELECT count(*) FROM deployments),(SELECT count(*) FROM events),COALESCE((SELECT log_bytes FROM repository_storage WHERE repo_id='r1'),0)`).Scan(&heads, &deleted, &logs, &expired, &deploys, &audits, &bytes); err != nil {
 		t.Fatal(err)
 	}
-	if heads != 1 || deleted != 0 || logs != 0 || expired != 1 || deploys != 1 || audits != 0 || bytes != 0 {
+	if heads != 1 || deleted != 0 || logs != 0 || expired != 1 || deploys != 2 || audits != 0 || bytes != 0 {
 		t.Fatalf("heads=%d deleted=%d logs=%d expired=%d deployments=%d audit=%d usage=%d", heads, deleted, logs, expired, deploys, audits, bytes)
 	}
 }

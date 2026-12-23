@@ -65,7 +65,7 @@ func TestHostMemoryBelow(t *testing.T) {
 func TestCheckHostMemory(t *testing.T) {
 	path := writeMeminfo(t, "MemTotal: 4000000 kB\nMemAvailable: 102400 kB\n")
 	if err := checkHostMemory(path, 512); !errors.Is(err, errHostMemory) {
-		t.Fatalf("checkHostMemory with 100 MiB free = %v, want errHostMemory", err)
+		t.Fatalf("checkHostMemory with 100 MiB free = %v, want a host limit", err)
 	}
 	if err := checkHostMemory(path, 0); err != nil {
 		t.Fatalf("checkHostMemory with the guard disabled = %v, want nil", err)
@@ -89,8 +89,8 @@ func TestMonitorHostMemoryStopsAfterConsecutiveBreaches(t *testing.T) {
 		index++
 		return reading, nil
 	}, func() bool { return false }, stop)
-	if !errors.Is(context.Cause(ctx), errHostMemory) {
-		t.Fatalf("cause = %v, want errHostMemory", context.Cause(ctx))
+	if !errors.As(context.Cause(ctx), new(overLimit)) {
+		t.Fatalf("cause = %v, want a host limit", context.Cause(ctx))
 	}
 	if index != 3 {
 		t.Fatalf("read %d samples, want 3", index)
@@ -140,8 +140,8 @@ func TestMonitorHostMemoryLetsADeployFinish(t *testing.T) {
 		}
 		return hostMemory{Available: 100 << 20}, nil
 	}, func() bool { return deploying }, stop)
-	if !errors.Is(context.Cause(ctx), errHostMemory) {
-		t.Fatalf("cause = %v, want errHostMemory after the deploy", context.Cause(ctx))
+	if !errors.As(context.Cause(ctx), new(overLimit)) {
+		t.Fatalf("cause = %v, want a host limit after the deploy", context.Cause(ctx))
 	}
 	if index != 6 {
 		t.Fatalf("stopped after %d samples, want 6: four during the deploy, then two below the floor", index)

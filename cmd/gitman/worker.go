@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"github.com/mmrzaf/gitman/internal/ci"
@@ -18,7 +20,42 @@ import (
 // defaultRunTimeout bounds a run whose pipeline sets no timeout.
 const defaultRunTimeout = 30 * time.Minute
 
-// runWorker runs a worker until it receives SIGINT or SIGTERM.
+// drainTimeout is how long a stopping worker lets its run go on. Compose
+// waits a little longer than this before it kills the container.
+const drainTimeout = 30 * time.Minute
+
+// workerContexts are the two ends of a worker: ctx at the first SIGINT or
+// SIGTERM, when it takes no new run, and halt when the run in progress must
+// stop too, at the second signal or drainTimeout after the first. One
+// channel receives both signals, so the second cannot arrive while nothing
+// handles it and kill the process with a run half done.
+func workerContexts() (ctx, halt context.Context, stop context.CancelFunc) {
+	ctx, stopTaking := context.WithCancel(context.Background())
+	halt, stopWork := context.WithCancel(context.Background())
+	signals := make(chan os.Signal, 2)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		defer signal.Stop(signals)
+		defer stopWork()
+		select {
+		case <-signals:
+		case <-halt.Done():
+			return
+		}
+		stopTaking()
+		limit := time.NewTimer(drainTimeout)
+		defer limit.Stop()
+		select {
+		case <-signals:
+		case <-limit.C:
+		case <-halt.Done():
+		}
+	}()
+	return ctx, halt, func() { stopTaking(); stopWork() }
+}
+
+// runWorker runs a worker until it receives SIGINT or SIGTERM and has
+// finished the run it was on; a second signal stops that run too.
 func runWorker(args []string) error {
 	if len(args) != 0 {
 		return fmt.Errorf("worker takes no arguments; it is configured through the environment")
@@ -33,7 +70,7 @@ func runWorker(args []string) error {
 		return fmt.Errorf("read hostname: %w", err)
 	}
 
-	ctx, stop := signalContext()
+	ctx, halt, stop := workerContexts()
 	defer stop()
 
 	maxConns := int32(4)
@@ -77,7 +114,7 @@ func runWorker(args []string) error {
 		ImageAutomation:  cfg.ImageAutomation,
 		ImageCache:       cfg.ImageCache,
 	}, database, ciService, reposvc.NewService(database, store, cfg.SecretKey), docker, log)
-	return w.Run(ctx)
+	return w.Run(ctx, halt)
 }
 
 // newDocker returns the docker client a worker runs steps through, and

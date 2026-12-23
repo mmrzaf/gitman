@@ -28,7 +28,7 @@ async function swap(url, record) {
   // Only the newest request may change the page.
   const mine = ++latest;
   current.setAttribute("aria-busy", "true");
-  const focusId = current.contains(document.activeElement) ? document.activeElement.id : "";
+  const focused = current.contains(document.activeElement) ? document.activeElement : null;
   let response, text;
   try {
     response = await fetch(url, { headers: { Accept: "text/html" } });
@@ -44,12 +44,21 @@ async function swap(url, record) {
     location.href = url;
     return;
   }
-  region().replaceWith(document.importNode(replacement, true));
+  const shownRegion = document.importNode(replacement, true);
+  region().replaceWith(shownRegion);
   document.title = fresh.title;
   if (record) push(new URL(url, location.href), { swap: true });
   shown = keyOf();
   document.dispatchEvent(new CustomEvent("gitman:refreshed"));
-  if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
+  // The keyboard stays on the control that was used, or, when that is gone,
+  // at the start of what it brought.
+  if (focused) {
+    const again = focused.id && document.getElementById(focused.id);
+    if (!again) shownRegion.tabIndex = -1;
+    (again || shownRegion).focus({ preventScroll: true });
+  }
+  // A page of older entries is read from its top.
+  if (record && shownRegion.getBoundingClientRect().top < 0) shownRegion.scrollIntoView();
 }
 
 // addressOf is where a form sends: its action, and the fields that have a

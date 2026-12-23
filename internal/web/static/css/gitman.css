@@ -350,6 +350,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }
 .stack-tight { display: grid; gap: var(--sp-1); }
+/* What an in-place swap brings: scrolled to and focused by script. */
+[data-swap-region] { scroll-margin-top: calc(var(--topbar-h) + var(--sp-4)); }
+[data-swap-region]:focus { outline: none; }
 .ref-line { overflow-wrap: anywhere; }
 .ref-line code { overflow-wrap: anywhere; }
 .cluster.nowrap { flex-wrap: nowrap; }
@@ -715,6 +718,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
   white-space: nowrap;
 }
 .chip-accent { border-color: var(--accent-border); background: var(--accent-bg); color: var(--accent); }
+.chip-failed { border-color: var(--failed-border); background: var(--failed-bg); color: var(--failed); }
+a.chip-failed:hover { color: var(--danger-hover); }
+.chip .icon { width: 13px; height: 13px; }
 .chip-warning { border-color: var(--queued-border); background: var(--queued-bg); color: var(--queued); }
 
 .ref {
@@ -739,6 +745,7 @@ a.ref:hover { text-decoration: none; background: var(--accent-border); color: va
 .feed .ref { max-width: min(36ch, 100%); }
 .run-ref { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .run-commit { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.run-commit > :not(.run-subject) { flex: none; }
 .run-commit > .run-subject { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .run-ref:hover { text-decoration: none; }
 .run-ref:hover > span:last-child { text-decoration: underline; }
@@ -808,7 +815,7 @@ time { white-space: nowrap; }
 .table-rich { --table-row-h: 64px; }
 .table.tree { --table-row-h: 40px; --table-cell-padding: 6px; }
 .table th, .table td {
-  padding: var(--table-cell-padding) var(--sp-3);
+  padding: var(--table-cell-padding) var(--table-cell-x, var(--sp-3));
   border-bottom: 1px solid var(--border);
   text-align: left;
   vertical-align: middle;
@@ -843,6 +850,7 @@ time { white-space: nowrap; }
 .table .cell-end { text-align: right; }
 /* The cell that gives way when a row is too wide, never below what reads. */
 .table .cell-truncate { max-width: 0; min-width: 11rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.table .cell-truncate > .table-cell { overflow: hidden; text-overflow: ellipsis; }
 /* Dashboard tables fit their panel with fixed, wrapping columns; the card
    layout below 641px takes over. */
 @media (min-width: 641px) {
@@ -871,7 +879,6 @@ time { white-space: nowrap; }
     height: auto;
     min-height: 34px;
     white-space: normal;
-    overflow-wrap: anywhere;
   }
   .page-home .table.home-repos tbody th,
   .page-home .table.home-repos tbody td,
@@ -890,6 +897,15 @@ time { white-space: nowrap; }
     overflow: visible;
     overflow-wrap: anywhere;
   }
+  /* Rows stay short enough to compare: a description takes two lines, and
+     the ref of a run one, with the whole of each on hover. */
+  .page-home .table.home-repos .repo-description {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  .page-home .table.home-repos .run-origin { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .page-home .table.home-repos .cell-truncate {
     max-width: none;
     min-width: 0;
@@ -904,6 +920,35 @@ time { white-space: nowrap; }
     white-space: normal;
   }
   .page-home .table.home-repos .home-run .table-cell > .cluster { flex-wrap: wrap; }
+}
+/* Between a phone and a full window, a row keeps what it is, how it ended,
+   when, and its actions; facts the page or the row's link also tells
+   (cell-spare) give way, so nothing has to be scrolled to sideways. The
+   Overview has its side column from 1001px, so its tables stay narrow for
+   longer. */
+@media (min-width: 641px) and (max-width: 1100px) {
+  .table { --table-cell-x: var(--sp-2); }
+  .table .cell-spare { display: none; }
+  .table .cell-shrink .ref { max-width: 10rem; }
+  .table .cell-truncate { min-width: 8rem; }
+  .table .table-rowheader.cell-truncate { min-width: 10.25rem; }
+}
+@media (min-width: 641px) and (max-width: 1360px) {
+  .page-repository .table { --table-cell-x: var(--sp-2); }
+  .page-repository .table .cell-spare { display: none; }
+}
+@media (min-width: 1001px) and (max-width: 1120px) {
+  .page-repository .table .cell-spare-last { display: none; }
+}
+@media (min-width: 641px) and (max-width: 900px) {
+  .page-home .table.deployments-table thead th:nth-child(1) { width: 24%; }
+  .page-home .table.deployments-table thead th:nth-child(2) { width: 15%; }
+  .page-home .table.deployments-table thead th:nth-child(3) { width: 15%; }
+  .page-home .table.deployments-table thead th:nth-child(4) { width: 20%; }
+  .page-home .table.deployments-table thead th:nth-child(5) { width: 26%; }
+  .table .cell-shrink .ref { max-width: 8rem; }
+  .table .cell-truncate { min-width: 6.5rem; }
+  .repobar-link { padding-inline: var(--sp-2); }
 }
 .table .cell-muted { color: var(--muted); }
 .table .cell-actions { display: inline-flex; align-items: center; gap: var(--sp-1); }
@@ -1259,6 +1304,8 @@ time { white-space: nowrap; }
 .feed-push > * { flex: none; }
 .feed-push > * + * { margin-inline-start: 0.35em; }
 .feed-push > .ref { flex: 0 1 auto; min-width: 4.5em; }
+/* A long repository name gives way too, or it would push the ref out. */
+.feed-push > .feed-repo { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; }
 /* The rest starts from nothing and takes only the room left over, so the
    ref never gives up even a fraction of a pixel while the rest has any. */
 .feed-push > .feed-rest { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -1299,6 +1346,8 @@ time { white-space: nowrap; }
 
 /* ---- Lists of repositories and deployments ------------------------ */
 
+.deployed-summary { font-size: var(--text-sm); }
+
 .cell-stack { display: grid; gap: 2px; min-width: 0; }
 .cell-stack > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .repo-cell > a { font-weight: var(--weight-bold); }
@@ -1316,6 +1365,7 @@ time { white-space: nowrap; }
 .attention-item { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: var(--sp-2); align-items: baseline; padding: var(--sp-2) var(--sp-4); border-bottom: 1px solid var(--border); font-size: var(--text-sm); }
 .attention-item:last-child { border-bottom: 0; }
 .attention-item > .icon { align-self: center; color: var(--muted); }
+.attention-item > .icon-failed { color: var(--failed); }
 .attention-item > a, .attention-item > span:not(.icon) { min-width: 0; overflow-wrap: anywhere; }
 .attention-dismiss { border: 0; background: none; color: var(--muted); font: inherit; font-size: var(--text-xs); padding: 2px var(--sp-1); cursor: pointer; border-radius: var(--radius-sm); }
 .attention-dismiss:hover, .attention-dismiss:focus-visible { color: var(--text); background: var(--surface-hover); }
@@ -1399,12 +1449,17 @@ h1.path { font-size: var(--text-xl); letter-spacing: -0.01em; }
 .toolbar-spacer { flex: 1; }
 .ref-picker { display: flex; gap: var(--sp-2); align-items: center; min-width: 0; max-width: 100%; }
 .ref-picker .select-wrap { min-width: 0; }
-.commit-picker { align-items: flex-end; gap: var(--sp-3); padding: var(--sp-3); border-bottom: 0; border-radius: var(--radius-lg); }
+/* A form whose choices decide what the page below it lists. */
+.commit-picker, .run-filter { align-items: flex-end; gap: var(--sp-3); padding: var(--sp-3); border-bottom: 0; border-radius: var(--radius-lg); }
+.run-filter .field { flex: 0 1 180px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.run-filter .ref-field { flex: 1 1 240px; max-width: 420px; }
+.run-filter .select-wrap, .run-filter .select { width: 100%; }
 .commit-picker .field { flex: 1 1 220px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .commit-picker .input { font-family: var(--font-mono); font-size: var(--text-mono); }
 .ref-button { display: flex; width: 100%; justify-content: flex-start; gap: var(--sp-2); font-family: var(--font-mono); font-size: var(--text-mono); }
-.ref-button .ref-button-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
-.ref-button .ref-button-name.muted { font-family: var(--font-sans); }
+.ref-button .ref-button-name { flex: 1; min-width: 0; overflow: hidden; line-height: var(--leading); text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.ref-button .ref-button-name.muted { font-family: var(--font-sans); font-size: var(--text-md); font-weight: 400; color: var(--text); }
+.ref-button-icon:empty { display: none; }
 [data-swap-region][aria-busy="true"] { cursor: progress; }
 .compare-summary { margin: 0; overflow-wrap: anywhere; }
 .tab-diffstat { margin-left: var(--sp-1); }
@@ -1504,7 +1559,8 @@ h1.path { font-size: var(--text-xl); letter-spacing: -0.01em; }
 .run-heading { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
 .run-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); color: var(--muted); }
 .run-facts > * { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; max-width: 100%; }
-.run-facts .icon { color: var(--muted); }
+.run-facts > * > .icon { flex: none; color: var(--muted); }
+.run-facts > * > span:not(.icon) { min-width: 0; overflow-wrap: anywhere; }
 .run-reason { margin-top: var(--sp-1); overflow-wrap: anywhere; }
 
 .run-layout {
@@ -1811,8 +1867,28 @@ h1.path { font-size: var(--text-xl); letter-spacing: -0.01em; }
   .table-cards .chip { height: auto; min-height: 22px; white-space: normal; overflow-wrap: anywhere; }
   .table-cards td[colspan] { grid-column: 1 / -1; }
   .table-cards .cell-shrink { width: auto; white-space: normal; }
-  .table-cards .cell-truncate { grid-column: 1 / -1; overflow: visible; }
+  .table-cards td.cell-truncate, .table-cards th.cell-truncate { grid-column: 1 / -1; min-width: 0; max-width: none; overflow: visible; }
   .table-cards .table-rowheader, .table-cards td[data-label="Actions"], .table-cards td[data-label="Access"], .table-cards td[data-label="Description"] { grid-column: 1 / -1; }
+  /* A list people scan rather than read: what names the row and when it
+     happened on one line, the commit on the next, then short facts in a
+     row. A fact that explains itself drops its label, and one with nothing
+     to say drops out. */
+  .table-compact tr { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); }
+  .table-compact tr::before { content: ""; flex: 0 0 100%; height: 0; order: -1; }
+  .table-compact .table-rowheader { flex: 1 1 0; order: -3; }
+  .table-compact .cell-when { order: -2; margin-left: auto; font-size: var(--text-xs); }
+  .table-compact td.cell-truncate { flex: 1 0 100%; }
+  .table-compact .cell-none { display: none; }
+  .jump-list > li { flex-wrap: wrap; }
+  .jump-more { flex-basis: 100%; margin-left: calc(16px + var(--sp-2)); }
+  .table-compact td:not(.cell-truncate)::before { display: inline; margin: 0 var(--sp-1) 0 0; font-weight: 400; }
+  .table-compact td:not(.cell-truncate) > .table-cell { display: inline-block; max-width: 100%; vertical-align: middle; }
+  .table-compact td.cell-plain::before { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .table-compact .cell-end { margin-left: auto; }
+  .table-compact .run-commit { flex-wrap: nowrap; }
+  .table-compact .run-commit > .run-subject { white-space: nowrap; }
+  .run-filter .field { flex: 1 1 40%; }
+  .run-filter .ref-field { order: -1; flex-basis: 100%; max-width: none; }
   .page-header { gap: var(--sp-3); }
   .split, .split-main, .split-side { gap: var(--sp-4); }
   .repobar-title { flex-wrap: wrap; gap: var(--sp-1); }

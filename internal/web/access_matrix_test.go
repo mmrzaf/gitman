@@ -133,6 +133,8 @@ func (f *matrixFixture) routes() []struct {
 			return "/" + r + "/runs/" + strconv.FormatInt(f.runNumber, 10) + "/log?step=0"
 		}},
 		{"runs list", http.MethodGet, func(r string) string { return "/" + r + "/runs" }},
+		{"runs of one ref", http.MethodGet, func(r string) string { return "/" + r + "/runs?ref=main&status=queued" }},
+		{"deployments", http.MethodGet, func(r string) string { return "/" + r + "/deployments" }},
 		{"settings", http.MethodGet, func(r string) string { return "/" + r + "/settings" }},
 	}
 }

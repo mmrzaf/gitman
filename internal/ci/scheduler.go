@@ -70,7 +70,11 @@ func planRun(p CreateParams) plan {
 	label := refLabel(p.RefKind, p.RefName)
 	if cfg.Docker && !p.Decision.AllowDocker {
 		pl.status = StatusFailed
-		pl.reason = fmt.Sprintf("The pipeline uses Docker, but no rule allows Docker for %s.", label)
+		if p.Decision.MatchedRule == nil {
+			pl.reason = fmt.Sprintf("The pipeline uses Docker, but no rule matches %s, so Docker is not allowed.", label)
+		} else {
+			pl.reason = fmt.Sprintf("The pipeline uses Docker, but %s does not allow Docker.", p.Decision.RuleLabel())
+		}
 		return pl
 	}
 	deploys := false
@@ -79,7 +83,11 @@ func planRun(p CreateParams) plan {
 	}
 	if deploys && !p.Decision.AllowDeploy {
 		pl.status = StatusFailed
-		pl.reason = fmt.Sprintf("%s resolves to target %q, but no rule allows deployment from it.", capitalize(label), pl.target)
+		if p.Decision.MatchedRule == nil {
+			pl.reason = fmt.Sprintf("%s resolves to target %q, but no rule matches it, so deployment is not allowed.", capitalize(label), pl.target)
+		} else {
+			pl.reason = fmt.Sprintf("%s resolves to target %q, but %s does not allow deployment from it.", capitalize(label), pl.target, p.Decision.RuleLabel())
+		}
 		return pl
 	}
 

@@ -215,7 +215,15 @@ is confirmed. Lost heartbeats never expire ownership, and recovery does not
 rerun deployment scripts. Check the Workers page and worker logs for pending cleanup.
 
 Older automatic runs cannot deploy over a newer successful run of the same
-target. A manual rerun remains available for an intentional rollback. Recovery
+target: one still queued when the newer version ships ends before it builds
+anything, and one already building ends at its deploy step. A run started by
+hand may, so an intentional rollback always can. Recovery
 records a retained successful deploy receipt once, even if the worker died
-before saving it. A subsequent health check may fail the run while leaving the
-deployment recorded.
+before saving it.
+
+A step after the deploy step, such as a health check, may fail the run. The
+deployment stays recorded, because the target does run that version, and is
+marked **Failed after deploy** until something else is deployed.
+
+A run that is deploying is not stopped when the host runs low on disk space;
+every other run is, and says how much was free and how much was needed.

@@ -6,9 +6,10 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -41,6 +42,7 @@ type adminEnv struct {
 
 type adminAction struct {
 	usage string
+	about string
 	run   func(ctx context.Context, env *adminEnv, args []string) error
 }
 
@@ -51,106 +53,145 @@ const defaultPushUsage = "[--push everyone|admins|people] [--people a,b] <name>"
 // adminGroups maps "admin <group> <action>" to its implementation.
 var adminGroups = map[string]map[string]adminAction{
 	"maintenance": {
-		"enable":  {"", adminMaintenanceEnable},
-		"disable": {"", adminMaintenanceDisable},
-		"status":  {"[--require-ready]", adminMaintenanceStatus},
-		"backup":  {"<destination-directory>", adminBackup},
+		"enable":  {"", "Stop taking pushes and starting runs, so a consistent backup can be made.", adminMaintenanceEnable},
+		"disable": {"", "Take pushes and start runs again.", adminMaintenanceDisable},
+		"status":  {"[--require-ready]", "Say whether maintenance is on and a backup can be taken; --require-ready fails until one can.", adminMaintenanceStatus},
+		"backup":  {"<destination-directory>", "Write a snapshot of the database and the repositories into a new directory.", adminBackup},
 	},
 	"operation": {
-		"list":    {"", adminOperationList},
-		"recover": {"", adminOperationRecover},
-		"abandon": {"--reason TEXT <id>", adminOperationAbandon},
+		"list":    {"", "List repository operations that have not finished.", adminOperationList},
+		"recover": {"", "Try to finish every pending repository operation.", adminOperationRecover},
+		"abandon": {"--reason TEXT <id>", "Release a repository whose operation cannot be recovered, without changing Git.", adminOperationAbandon},
 	},
 	"person": {
-		"add":            {"[--admin] <username>", adminPersonAdd},
-		"list":           {"", adminPersonList},
-		"disable":        {"<username>", adminPersonDisable},
-		"enable":         {"<username>", adminPersonEnable},
-		"role":           {"<username> admin|member", adminPersonRole},
-		"reset-password": {"<username>", adminPersonResetPassword},
-		"revoke-all":     {"<username>", adminPersonRevokeAll},
+		"add":            {"[--admin] <username>", "Create an account and print its temporary password.", adminPersonAdd},
+		"list":           {"", "List every account.", adminPersonList},
+		"disable":        {"<username>", "Stop an account from signing in and revoke its sessions and tokens.", adminPersonDisable},
+		"enable":         {"<username>", "Let a disabled account sign in again, with a new temporary password.", adminPersonEnable},
+		"role":           {"<username> admin|member", "Make a person an admin or a member.", adminPersonRole},
+		"reset-password": {"<username>", "Replace a password with a temporary one and print it.", adminPersonResetPassword},
+		"revoke-all":     {"<username>", "End every session and revoke every token of a person.", adminPersonRevokeAll},
 	},
 	"token": {
-		"create": {"[--write] [--days N] [--repos name[,name]] <username> <name>", adminTokenCreate},
-		"list":   {"<username>", adminTokenList},
+		"create": {"[--write] [--days N] [--repos name[,name]] <username> <name>", "Create an access token and print it, once. It lasts 30 days unless --days says otherwise.", adminTokenCreate},
+		"list":   {"<username>", "List a person's tokens, never their values.", adminTokenList},
 	},
 	"session": {
-		"list":   {"[username]", adminSessionList},
-		"revoke": {"<id>", adminSessionRevoke},
+		"list":   {"[username]", "List signed-in browsers, of everyone or of one person.", adminSessionList},
+		"revoke": {"<id>", "Sign one browser out.", adminSessionRevoke},
 	},
 	"run": {
-		"cancel": {"<repo> <number>", adminRunCancel},
+		"cancel": {"<repo> <number>", "Cancel a queued or running run.", adminRunCancel},
 	},
 	"repo": {
-		"create":         {"[--description TEXT] [--default-branch NAME] <name>", adminRepoCreate},
-		"list":           {"", adminRepoList},
-		"delete":         {"[--confirm] <name>", adminRepoDelete},
-		"size":           {"<name>", adminRepoSize},
-		"gc":             {"<name>", adminRepoGC},
-		"sync":           {"<name>", adminRepoSync},
-		"visibility":     {"<name> everyone|restricted", adminRepoVisibility},
-		"default-branch": {"<name> <branch>", adminRepoDefaultBranch},
-		"default-push":   {defaultPushUsage, adminRepoDefaultPush},
+		"create":         {"[--description TEXT] [--default-branch NAME] <name>", "Create an empty repository.", adminRepoCreate},
+		"list":           {"", "List every repository.", adminRepoList},
+		"delete":         {"[--confirm] <name>", "Delete a repository with its runs, deployments and rules; does nothing without --confirm.", adminRepoDelete},
+		"size":           {"<name>", "Measure a repository's disk usage.", adminRepoSize},
+		"gc":             {"<name>", "Run git gc on a repository.", adminRepoGC},
+		"sync":           {"<name>", "Rebuild a repository's ref index from Git.", adminRepoSync},
+		"visibility":     {"<name> everyone|restricted", "Set who may read a repository: everyone, or only its readers and admins.", adminRepoVisibility},
+		"default-branch": {"<name> <branch>", "Move the default branch to a branch the repository has.", adminRepoDefaultBranch},
+		"default-push":   {defaultPushUsage, "Set who may push to a branch or tag no rule matches.", adminRepoDefaultPush},
 	},
 	"rule": {
-		"list":   {"<repo>", adminRuleList},
-		"set":    {ruleSetUsage, adminRuleSet},
-		"delete": {"<repo> branch|tag <pattern>", adminRuleDelete},
+		"list":   {"<repo>", "List a repository's ref rules.", adminRuleList},
+		"set":    {ruleSetUsage, "Create a rule or change the given parts of one; --replace resets the rest.", adminRuleSet},
+		"delete": {"<repo> branch|tag <pattern>", "Delete a rule.", adminRuleDelete},
 	},
 	"reader": {
-		"add":    {"<repo> <username>", adminReaderAdd},
-		"remove": {"<repo> <username>", adminReaderRemove},
-		"list":   {"<repo>", adminReaderList},
+		"add":    {"<repo> <username>", "Let a person read a restricted repository.", adminReaderAdd},
+		"remove": {"<repo> <username>", "Stop a person reading a restricted repository.", adminReaderRemove},
+		"list":   {"<repo>", "List a restricted repository's readers.", adminReaderList},
 	},
 	"variable": {
-		"list":  {"", adminVariableList},
-		"set":   {"<name> <value>", adminVariableSet},
-		"unset": {"<name>", adminVariableUnset},
+		"list":  {"", "List the variables every pipeline gets.", adminVariableList},
+		"set":   {"<name> <value>", "Set a variable every pipeline gets. It is not secret.", adminVariableSet},
+		"unset": {"<name>", "Remove a variable.", adminVariableUnset},
 	},
 	"worker": {
-		"cleanup": {"", adminWorkerCleanup},
-		"release": {"--confirm [--run ID] <worker-id>", adminWorkerRelease},
+		"cleanup": {"", "Fail the runs of lost workers and remove what they left on this host.", adminWorkerCleanup},
+		"release": {"--confirm [--run ID] <worker-id>", "Give up a worker whose host is gone for good: fail its runs and free its targets.", adminWorkerRelease},
 	},
 	"images": {
-		"list":    {"[--worker ID] [--class required|built|other] [--json]", adminImagesList},
-		"missing": {"", adminImagesMissing},
-		"prune":   {"[--worker ID] [--confirm] [--cache] [--keep-storage GiB] [--older-than HOURS]", adminImagesPrune},
-		"remove":  {"[--confirm] <worker-id> <image>", adminImagesRemove},
+		"list":    {"[--worker ID] [--class required|built|other] [--json]", "List each Docker host's images and why each is kept.", adminImagesList},
+		"missing": {"", "List required images no ready worker has; fails when there are any.", adminImagesMissing},
+		"prune":   {"[--worker ID] [--confirm] [--cache] [--keep-storage GiB] [--older-than HOURS]", "Show which images, or with --cache which build cache, would be removed; --confirm removes them.", adminImagesPrune},
+		"remove":  {"[--confirm] <worker-id> <image>", "Remove one image; does nothing without --confirm.", adminImagesRemove},
 	},
 }
 
-func adminUsage() error {
-	var b strings.Builder
-	b.WriteString("usage: gitman admin <group> <action> [arguments]\n\n")
-	b.WriteString("  gitman admin migrate\n")
-	groups := make([]string, 0, len(adminGroups))
-	for g := range adminGroups {
-		groups = append(groups, g)
+// adminUsage says how to use one action, every action of a group, or,
+// with neither, all of admin.
+func adminUsage(group, action string) string {
+	line := func(g, a string) string {
+		return strings.TrimSpace(fmt.Sprintf("gitman admin %s %s %s", g, a, adminGroups[g][a].usage))
 	}
-	sort.Strings(groups)
-	for _, g := range groups {
-		actions := make([]string, 0, len(adminGroups[g]))
-		for a := range adminGroups[g] {
-			actions = append(actions, a)
+	var b strings.Builder
+	switch {
+	case action != "":
+		fmt.Fprintf(&b, "usage: %s\n\n%s", line(group, action), adminGroups[group][action].about)
+		return b.String()
+	case group != "":
+		fmt.Fprintf(&b, "usage: gitman admin %s <action> [arguments]\n\n", group)
+		for _, a := range sortedKeys(adminGroups[group]) {
+			fmt.Fprintf(&b, "  %s\n      %s\n", line(group, a), adminGroups[group][a].about)
 		}
-		sort.Strings(actions)
-		for _, a := range actions {
-			fmt.Fprintf(&b, "  %s\n", strings.TrimSpace(fmt.Sprintf("gitman admin %s %s %s", g, a, adminGroups[g][a].usage)))
+	default:
+		b.WriteString("usage: gitman admin <group> <action> [arguments]\n\n  gitman admin migrate\n")
+		for _, g := range sortedKeys(adminGroups) {
+			for _, a := range sortedKeys(adminGroups[g]) {
+				fmt.Fprintf(&b, "  %s\n", line(g, a))
+			}
 		}
 	}
 	b.WriteString("\nFlags go before the positional arguments.")
-	return errors.New(b.String())
+	return b.String()
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	return slices.Sorted(maps.Keys(m))
+}
+
+// adminHelp answers a request for help at any level of admin; nil when
+// args do not ask for it. An argument after the flags is a value, whatever
+// it looks like.
+func adminHelp(args []string) error {
+	var group, action string
+	for i, arg := range args {
+		if isHelp(arg) {
+			return &helpAnswer{adminUsage(group, action)}
+		}
+		switch {
+		case i == 0 && arg == "migrate":
+			if len(args) > 1 && isHelp(args[1]) {
+				return &helpAnswer{"usage: gitman admin migrate\n\nApply pending database migrations, as web and worker do when they start."}
+			}
+			return nil
+		case i == 0 && adminGroups[arg] != nil:
+			group = arg
+		case i == 1 && adminGroups[group][arg].run != nil:
+			action = arg
+		case i > 1 && strings.HasPrefix(arg, "-") && arg != "--":
+		default:
+			return nil
+		}
+	}
+	return nil
 }
 
 func runAdmin(args []string) error {
+	if err := adminHelp(args); err != nil {
+		return err
+	}
 	if len(args) == 0 {
-		return adminUsage()
+		return errors.New(adminUsage("", ""))
 	}
 	var action adminAction
 	var rest []string
 	if args[0] == "migrate" {
 		if len(args) != 1 {
-			return adminUsage()
+			return errors.New("usage: gitman admin migrate")
 		}
 		// Every admin action runs after the connect-then-Migrate sequence
 		// below, so "migrate" needs no action of its own: reaching this
@@ -158,11 +199,14 @@ func runAdmin(args []string) error {
 		action = adminAction{run: func(context.Context, *adminEnv, []string) error { return nil }}
 	} else {
 		group, ok := adminGroups[args[0]]
-		if !ok || len(args) < 2 {
-			return adminUsage()
+		if !ok {
+			return fmt.Errorf("unknown admin group %q\n\n%s", args[0], adminUsage("", ""))
+		}
+		if len(args) < 2 {
+			return errors.New(adminUsage(args[0], ""))
 		}
 		if action, ok = group[args[1]]; !ok {
-			return adminUsage()
+			return fmt.Errorf("unknown action %q\n\n%s", args[1], adminUsage(args[0], ""))
 		}
 		rest = args[2:]
 	}
@@ -222,7 +266,9 @@ func runAdmin(args []string) error {
 // parseArgs parses flags followed by exactly n positional arguments.
 func parseArgs(fs *flag.FlagSet, args []string, n int, usage string) ([]string, error) {
 	fs.SetOutput(io.Discard)
-	if err := fs.Parse(args); err != nil {
+	if err := fs.Parse(args); errors.Is(err, flag.ErrHelp) {
+		return nil, &helpAnswer{"usage: " + usage}
+	} else if err != nil {
 		return nil, fmt.Errorf("%v\nusage: %s", err, usage)
 	}
 	if fs.NArg() != n {

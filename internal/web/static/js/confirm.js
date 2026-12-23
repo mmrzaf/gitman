@@ -39,10 +39,13 @@ on("submit", "form[data-confirm]", (event, form) => {
   parts.confirm.textContent = form.dataset.confirmAction || "Confirm";
   parts.confirm.className = form.dataset.confirmTone === "primary" ? "btn btn-primary" : "btn btn-danger-solid";
   dialog.returnValue = "";
+  // A live page leaves the form where it is until this is answered.
+  form.dataset.confirming = "";
   if (menu) menu.open = false;
   dialog.showModal();
   parts.cancel.focus();
   dialog.addEventListener("close", () => {
+    delete form.dataset.confirming;
     // Focus goes back where the action started: its menu's button when it
     // came from a menu, which is closed by now.
     if (menu) {

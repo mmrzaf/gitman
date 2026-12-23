@@ -10,12 +10,13 @@ import { Picker } from "./picker.js";
 const hashLike = /^[0-9a-f]{7,64}$/i;
 
 // choicesOf is what a field offers: from the options of a select, grouped
-// as its optgroups are, or from the datalist beside a text box.
+// as its optgroups are, or from the datalist beside a text box. An option
+// outside any group, such as "any branch or tag", has no kind.
 function choicesOf(control) {
   if (control.tagName === "SELECT") {
     return [...control.options].map((option) => ({
       value: option.value, label: option.textContent.trim(),
-      kind: option.parentElement.label === "Tags" ? "tag" : "branch",
+      kind: { Branches: "branch", Tags: "tag" }[option.parentElement.label],
     }));
   }
   const list = document.getElementById(control.getAttribute("list"));
@@ -73,6 +74,9 @@ function upgrade(field) {
   const build = () => {
     items = [];
     if (clear) items.push({ label: clear, icon: "close", run: () => choose("") });
+    for (const choice of choices.filter((c) => !c.kind)) {
+      items.push({ label: choice.label, icon: choice.value ? "commit" : "close", run: () => choose(choice.value) });
+    }
     for (const [kind, group] of [["branch", "Branches"], ["tag", "Tags"]]) {
       for (const choice of choices.filter((c) => c.kind === kind)) {
         items.push({ label: choice.label, group, icon: kind, run: () => choose(choice.value) });

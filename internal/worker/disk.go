@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -16,7 +17,28 @@ const (
 	diskCheckInterval = 5 * time.Second
 )
 
-var errDiskBudget = errors.New("workspace or disk reserve exceeded")
+var errWorkspaceBudget = errors.New("workspace budget exceeded")
+
+// overLimit is the cause a run's context ends with when a guard of the host
+// stops it: reason says which limit, with its numbers, for the run's page;
+// err is what only the worker's log should say.
+type overLimit struct {
+	reason string
+	err    error
+}
+
+func (o overLimit) Error() string { return o.reason }
+
+// reserveError reports too little free space.
+type reserveError struct{ available, reserve uint64 }
+
+func (e reserveError) Error() string {
+	return fmt.Sprintf("%s free, below the %s kept in reserve", gib(e.available), gib(e.reserve))
+}
+
+func gib(bytes uint64) string {
+	return strconv.FormatFloat(float64(bytes)/(1<<30), 'f', 1, 64) + " GiB"
+}
 
 // CheckReserve reports whether root has at least reserve bytes free. It
 // is exported for diagnostics that must not duplicate the worker's
@@ -29,7 +51,7 @@ func reserveAvailable(root string, reserve uint64) error {
 		return err
 	}
 	if available < reserve {
-		return errDiskBudget
+		return reserveError{available: available, reserve: reserve}
 	}
 	return nil
 }
@@ -72,7 +94,7 @@ func filesystemUsage(ctx context.Context, tree fs.FS, limit int64) (int64, error
 			return err
 		}
 		if info.Size() > limit-used {
-			return errDiskBudget
+			return errWorkspaceBudget
 		}
 		used += info.Size()
 		return nil
@@ -83,16 +105,18 @@ func filesystemUsage(ctx context.Context, tree fs.FS, limit int64) (int64, error
 // monitorDisk stops execution when its monitored budget or the host reserve
 // fails. These are monitored limits, not filesystem quotas; one write can exceed
 // them between checks. Containers a socket-enabled step creates write to the
-// Docker daemon's own storage, which this budget does not count.
-func monitorDisk(ctx context.Context, root, reserveRoot string, resources config.Resources, stop context.CancelCauseFunc) {
-	monitorDiskWith(ctx, root, reserveRoot, resources, stop, diskCheckInterval, workspaceUsage)
+// Docker daemon's own storage, which this budget does not count. While
+// deploying reports true nothing is stopped, for the reason
+// monitorHostMemory gives; the check resumes after the deploy step.
+func monitorDisk(ctx context.Context, root, reserveRoot string, resources config.Resources, deploying func() bool, stop context.CancelCauseFunc) {
+	monitorDiskWith(ctx, root, reserveRoot, resources, deploying, stop, diskCheckInterval, workspaceUsage)
 }
 
 // monitorDiskWith is monitorDisk with the check interval and the usage
 // walk injectable for tests. A walk that cannot finish within one check
 // is not a budget breach: it only means this tick has no answer, so it
 // is skipped and the next one tries again.
-func monitorDiskWith(ctx context.Context, root, reserveRoot string, resources config.Resources, stop context.CancelCauseFunc,
+func monitorDiskWith(ctx context.Context, root, reserveRoot string, resources config.Resources, deploying func() bool, stop context.CancelCauseFunc,
 	interval time.Duration, usage func(context.Context, string, int64) (int64, error)) {
 	resources = resources.WithDefaults()
 	ticker := time.NewTicker(interval)
@@ -111,8 +135,8 @@ func monitorDiskWith(ctx context.Context, root, reserveRoot string, resources co
 			// pipeline for a slow filesystem.
 			err = nil
 		}
-		if err != nil && ctx.Err() == nil {
-			stop(fmt.Errorf("monitor workspace disk: %w", err))
+		if err != nil && ctx.Err() == nil && !deploying() {
+			stop(diskStopCause(err, resources))
 			return
 		}
 		select {
@@ -121,4 +145,17 @@ func monitorDiskWith(ctx context.Context, root, reserveRoot string, resources co
 		case <-ticker.C:
 		}
 	}
+}
+
+// diskStopCause names the limit a run passed, so the person reading its page
+// knows whether to clean the host or to change the pipeline.
+func diskStopCause(err error, resources config.Resources) error {
+	var reserve reserveError
+	switch {
+	case errors.Is(err, errWorkspaceBudget):
+		return overLimit{reason: fmt.Sprintf("The run's workspace grew past its %d GiB limit.", resources.WorkspaceGiB)}
+	case errors.As(err, &reserve):
+		return overLimit{reason: fmt.Sprintf("The worker's disk ran low: %s.", reserve)}
+	}
+	return overLimit{reason: "The worker could not measure the run's disk use. The worker's log has the details.", err: err}
 }

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +15,7 @@ import (
 	"github.com/mmrzaf/gitman/internal/git"
 	"github.com/mmrzaf/gitman/internal/postgres"
 	"github.com/mmrzaf/gitman/internal/postgres/pgtest"
+	reposvc "github.com/mmrzaf/gitman/internal/repo"
 )
 
 // TestRetryBrieflyRecoversFromATransientFailure covers what Worker.stop
@@ -169,7 +172,7 @@ func TestDrainClaimsNothingWhileDockerIsDown(t *testing.T) {
 	if err := svc.RegisterWorker(context.Background(), w.id, "host"); err != nil {
 		t.Fatal(err)
 	}
-	w.drain(context.Background())
+	w.drain(context.Background(), context.Background())
 	if status := runStatus(t, database); status != "queued" {
 		t.Fatalf("run status = %s; want it left queued", status)
 	}
@@ -227,7 +230,7 @@ func TestHeartbeatKeepsBeatingWhileCleanupIsStuck(t *testing.T) {
 	w := New(Config{WorkspaceRoot: t.TempDir()}, database, svc, nil, fake.docker, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	w.heartbeatEvery, w.cleanupEvery = 50*time.Millisecond, 50*time.Millisecond
 	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	go func() { done <- w.Run(ctx, ctx) }()
 
 	time.Sleep(time.Second)
 	var sinceStart time.Duration
@@ -260,8 +263,82 @@ func TestDrainClaimsNothingWhileImageOperationHoldsTheHostLock(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
 	defer cancel()
-	w.drain(ctx)
+	w.drain(ctx, ctx)
 	if status := runStatus(t, database); status != "queued" {
 		t.Fatalf("run status = %s; want it left queued while the host lock is held", status)
+	}
+}
+
+// A worker asked to stop finishes the run it is on and claims no other:
+// upgrading Gitman must not cut a deployment in half. Only halting it stops
+// that run.
+func TestStoppingWorkerFinishesItsRun(t *testing.T) {
+	const pipeline = "image: alpine:3.20\nsteps:\n  - name: long\n    run: echo started; sleep 1\n  - name: after\n    run: echo after\n"
+	for _, test := range []struct {
+		name string
+		halt bool
+		want ci.Status
+	}{
+		{name: "drains", want: ci.StatusPassed},
+		{name: "halted", halt: true, want: ci.StatusFailed},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ctx := t.Context()
+			// The fixture's own run stays claimed by its worker; this
+			// worker is given two more, and stops during the first.
+			f := newRunFixture(t, pipeline, "alpine:3.20")
+			served := t.TempDir()
+			if err := os.Symlink(strings.TrimPrefix(f.url, "file://"), filepath.Join(served, "demo.git")); err != nil {
+				t.Fatal(err)
+			}
+			for _, ref := range []string{"first", "second"} {
+				if err := f.db.Tx(ctx, func(tx postgres.Tx) error {
+					_, err := f.svc.CreateTx(ctx, tx, ci.CreateParams{RepoID: "demo", Commit: f.claim.Commit,
+						RefKind: git.KindBranch, RefName: ref, Trigger: ci.TriggerManual, Pipeline: []byte(pipeline)})
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			run := func(number int64) *ci.RunDetail {
+				detail, err := f.svc.Run(ctx, "demo", number)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return detail
+			}
+
+			w := New(Config{WorkspaceRoot: shortTempDir(t), WebURL: "file://" + served, DefaultTimeout: time.Minute},
+				f.db, f.svc, reposvc.NewService(f.db, nil, strings.Repeat("0", 64)), f.fake.docker, slog.New(slog.NewTextHandler(io.Discard, nil)))
+			taking, stopTaking := context.WithCancel(ctx)
+			defer stopTaking()
+			halt, stopWork := context.WithCancel(ctx)
+			defer stopWork()
+			done := make(chan error, 1)
+			go func() { done <- w.Run(taking, halt) }()
+			for deadline := time.Now().Add(20 * time.Second); !strings.Contains(stepLog(t, f.svc, run(2).Steps[0].ID), "started"); time.Sleep(20 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatalf("the run did not start: %+v", run(2).Summary)
+				}
+			}
+			stopTaking()
+			if test.halt {
+				stopWork()
+			}
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Fatal(err)
+				}
+			case <-time.After(20 * time.Second):
+				t.Fatal("the worker did not stop")
+			}
+			if got := run(2); got.Status != test.want {
+				t.Fatalf("the run in progress ended %s (%s), want %s", got.Status, got.Reason, test.want)
+			}
+			if got := run(3); got.Status != ci.StatusQueued {
+				t.Fatalf("a stopping worker took another run: %s", got.Status)
+			}
+		})
 	}
 }

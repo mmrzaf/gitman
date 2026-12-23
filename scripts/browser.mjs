@@ -587,7 +587,7 @@ for (const scheme of ["light", "dark"]) {
   for (const path of ["/", "/demo"]) {
     await longRows.page.goto(base + path);
     const fit = await longRows.page.evaluate(() => {
-      const cells = [...document.querySelectorAll(".deployments-table td[data-label='Comparison'] .table-cell")];
+      const cells = [...document.querySelectorAll(".deployments-table td[data-label='State'] .table-cell")];
       for (const cell of cells) {
         cell.append(" 573 commits not deployed vs branch develop-feature/reconciliation-across-payment-providers-and-currencies");
       }

@@ -59,20 +59,21 @@ func TestADeploymentShowsItsVersionOnlyWhenItIsNotTheCommit(t *testing.T) {
 	expect(t, resp, body, http.StatusOK,
 		// The tag's version is shown as itself, beside its commit, in the list of
 		// what is deployed, in its row and in the feed.
-		`<td data-label="Deployment commit" class="cell-shrink"><div class="table-cell"><span class="version">v1.0.0</span> <a class="hash" href="/storefront/commit/`+tagged+`"`,
+		`<td data-label="Version" class="cell-shrink cell-plain"><div class="table-cell"><span class="version">v1.0.0</span> <a class="hash" href="/storefront/commit/`+tagged+`"`,
 		// The branch's leads with nothing but its commit, which says all there is to say.
-		`<td data-label="Deployment commit" class="cell-shrink"><div class="table-cell"><a class="hash" href="/storefront/commit/`+main+`"`,
-		`<span class="version">v1.0.0</span> <span class="muted">→</span> production`,
+		`<td data-label="Version" class="cell-shrink cell-plain"><div class="table-cell"><a class="hash" href="/storefront/commit/`+main+`"`,
+		// Its own row says where it went: its name is the version already.
+		`<td data-label="Last deployed" class="cell-shrink cell-spare"><div class="table-cell">production</div></td>`,
 		`deployed <span class="version">v1.0.0</span> to <strong>production</strong>`,
 		// The branch's is its commit, which is shown as a commit.
-		`<td data-label="Last deployed" class="cell-shrink"><div class="table-cell">staging</div></td>`,
+		`<td data-label="Last deployed" class="cell-shrink cell-spare"><div class="table-cell">staging</div></td>`,
 		`deployed <a class="hash" href="/storefront/commit/`+main+`" title="`+main+`">`+main[:7]+`</a> to <strong>staging</strong>`)
 	if strings.Contains(body, `class="version">`+main[:12]) {
 		t.Error("the Overview shows a branch deploy's commit as its version")
 	}
 
 	resp, body = b.do(http.MethodGet, "/", nil, nil)
-	expect(t, resp, body, http.StatusOK, `>production</div></td>`, `>staging</div></td>`, `<span class="version">v1.0.0</span>`)
+	expect(t, resp, body, http.StatusOK, `>production</a>`, `>staging</a>`, `<span class="version">v1.0.0</span>`)
 	if n := strings.Count(body, `class="version">`); n != 2 {
 		// One in the list of deployments, one in the feed's deployed line.
 		t.Errorf("Home shows %d versions, want the tag's in the list and in the feed", n)

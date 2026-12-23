@@ -134,6 +134,12 @@ func (c *trackingConn) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// verbs are the commands a checkout uses.
+var verbs = map[string]func(*terminal, context.Context, []string) error{
+	"status": (*terminal).status, "deployments": (*terminal).deployments, "runs": (*terminal).runs,
+	"wait": (*terminal).wait, "log": (*terminal).log, "run": (*terminal).run,
+}
+
 type cliEnv struct {
 	t        *testing.T
 	db       *postgres.DB
@@ -374,10 +380,6 @@ type result struct {
 func (e *cliEnv) cli(ctx context.Context, name string, args ...string) result {
 	var out, errOut bytes.Buffer
 	t := &terminal{dir: e.checkout, out: &out, errOut: &errOut}
-	verbs := map[string]func(*terminal, context.Context, []string) error{
-		"status": (*terminal).status, "runs": (*terminal).runs, "wait": (*terminal).wait,
-		"log": (*terminal).log, "run": (*terminal).run,
-	}
 	code := 0
 	if err := verbs[name](t, ctx, args); err != nil {
 		code = report(err, &errOut)
@@ -531,11 +533,11 @@ func TestWaitSurvivesAStreamThatDrops(t *testing.T) {
 	done := e.start(context.Background(), "wait")
 	waitFor(t, func() bool { return e.listener.opened() > 0 })
 	e.listener.cut()
+	// The run is worked only once the stream is back: a read cut off with it
+	// is asked again by itself, and would otherwise see the run finished.
+	waitFor(t, func() bool { return e.listener.opened() > 1 })
 	e.work()
 	expectExit(t, e.await(done), exitPassed, "#1 passed    deploy", "Run #1 passed")
-	if opened := e.listener.opened(); opened < 2 {
-		t.Fatalf("the event stream was opened %d times; it never reconnected", opened)
-	}
 }
 
 func waitFor(t *testing.T, ok func() bool) {
@@ -627,7 +629,15 @@ func TestStatusShowsWhatIsLive(t *testing.T) {
 	e.push("main")
 
 	r := e.cli(context.Background(), "status")
-	expectExit(t, r, exitPassed, "production  -  "+first[:7], "from branch main", "run #1", "alice", "main is 1 commit ahead")
+	expectExit(t, r, exitPassed, "production  -  "+first[:7], "from branch main", "run #1", "alice", "main is 1 commit ahead", "run #1 passed")
+	// The deploy step succeeded and a later one failed: the version is live,
+	// and nothing here may read as if all were well.
+	if _, err := e.db.Pool.Exec(context.Background(), `UPDATE deployments SET outcome = 'failed'`); err != nil {
+		t.Fatal(err)
+	}
+	expectExit(t, e.cli(context.Background(), "status"), exitPassed, "run #1 FAILED after deploying")
+	expectExit(t, e.cli(context.Background(), "deployments"), exitPassed, "* production  -  "+first[:7], "run #1 FAILED after deploying")
+	expectExit(t, e.cli(context.Background(), "deployments", "nowhere"), exitNoAnswer, `Nothing has been deployed to "nowhere"`)
 
 	r = e.cli(context.Background(), "status", "--json")
 	expectExit(t, r, exitPassed)
@@ -680,6 +690,23 @@ func TestRunsListsRecentRuns(t *testing.T) {
 	e.work()
 	e.push("release")
 	expectExit(t, e.cli(context.Background(), "runs"), exitPassed, "#2  queued", "#1  passed", "branch main", "alice")
+	for _, c := range []struct {
+		args    []string
+		shows   string
+		missing string
+	}{
+		{[]string{"--status", "passed"}, "#1  passed", "#2"},
+		{[]string{"--ref", "release"}, "#2  queued", "#1"},
+		{[]string{"--target", "production"}, "#1  passed", "#2"},
+		{[]string{"--status", "failed"}, "No runs match.", "#"},
+	} {
+		r := e.cli(context.Background(), "runs", c.args...)
+		expectExit(t, r, exitPassed, c.shows)
+		if strings.Contains(r.out, c.missing) {
+			t.Errorf("runs %v shows %s:\n%s", c.args, c.missing, r.out)
+		}
+	}
+	expectExit(t, e.cli(context.Background(), "runs", "--status", "broken"), exitNoAnswer, `There is no run status "broken"`)
 	r := e.cli(context.Background(), "runs", "--json")
 	var list web.RunList
 	if err := json.Unmarshal([]byte(r.out), &list); err != nil || len(list.Runs) != 2 {
@@ -797,10 +824,6 @@ func TestVersionMismatchIsSaidOnce(t *testing.T) {
 // Help asked for is the answer, on stdout, exit 0; a wrong invocation gets
 // the command's usage on stderr, exit 3. Neither needs a checkout.
 func TestVerbsAnswerHelpAndRefuseWrongUse(t *testing.T) {
-	verbs := map[string]func(*terminal, context.Context, []string) error{
-		"status": (*terminal).status, "runs": (*terminal).runs, "wait": (*terminal).wait,
-		"log": (*terminal).log, "run": (*terminal).run,
-	}
 	for name, verb := range verbs {
 		for _, c := range []struct {
 			args        []string

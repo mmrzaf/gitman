@@ -35,7 +35,10 @@ ownership. Recovery waits through a database-outage grace period, stops retained
 containers and records interruption without rerunning scripts. Only a successful
 explicit `type: deploy` step records a deployment. Target ownership is
 serialized across workers and released with a durable receipt or confirmed stop.
-A deployment record describes script success, not application health.
+A deployment record describes script success, not application health; its
+`outcome` is how the rest of the run went, kept on the deployment because runs
+are pruned sooner. A queued run records why it waited, so its page can say so
+afterwards. A stopping worker claims nothing and drains its run for a bounded time.
 
 Each worker also publishes its Docker host's image inventory, keyed by engine ID
 so workers sharing a host share one view. Pipelines that build images declare
@@ -65,7 +68,7 @@ check credentials and repository access. Live requests return only named HTML
 regions; refreshes are coalesced and bounded. Logs and downloads are streamed.
 
 The pages are also the interface for scripts and the `gitman` command line.
-The repository overview, the run pages and the live stream answer JSON to a
+The repository overview, the run and deployment pages and the live stream answer JSON to a
 request that asks for it, encoded from the same page data as the HTML, and
 accept an access token as HTTP Basic credentials. One registration marker in
 the route table decides which routes do; the page wrapper resolves the token

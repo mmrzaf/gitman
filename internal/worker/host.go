@@ -157,7 +157,7 @@ func monitorHostMemoryWith(ctx context.Context, minMiB int, interval time.Durati
 			}
 			breaches++
 			if breaches >= hostMemoryBreachSamples {
-				stop(errHostMemory)
+				stop(overLimit{reason: fmt.Sprintf("The worker's host ran low on memory: %d MiB available, below the %d MiB kept in reserve.", memory.Available>>20, minMiB)})
 				return
 			}
 		}

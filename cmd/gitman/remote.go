@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -107,6 +108,9 @@ type candidate struct {
 	repo    string
 	version string
 	gitman  bool
+	// err is why the remote gave no answer; nil when it answered, as Gitman
+	// or as something else.
+	err error
 }
 
 // connect finds the Gitman server among the checkout's remotes, and the
@@ -140,26 +144,19 @@ func (t *terminal) connect(ctx context.Context, remote string) (*server, error) 
 		candidates = append(candidates, c)
 	}
 
-	var wg sync.WaitGroup
-	for _, c := range candidates {
-		if c.url == nil || c.repo == "" {
-			continue
-		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			c.version, c.gitman = probe(ctx, c.base)
-		}()
+	found := probeAll(ctx, candidates)
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-	wg.Wait()
-
-	var found []*candidate
+	var silent []string
 	for _, c := range candidates {
-		if c.gitman {
-			found = append(found, c)
+		if c.err != nil {
+			silent = append(silent, fmt.Sprintf("%s (%s): %v", c.name, describe(c), c.err))
 		}
 	}
 	switch {
+	case len(found) == 0 && len(silent) > 0:
+		return nil, noAnswer("cannot reach %s", strings.Join(silent, "; "))
 	case len(found) == 0 && remote != "":
 		return nil, noAnswer("remote %q (%s) does not answer as a Gitman server; Gitman serves Git over HTTP(S)", remote, describe(candidates[0]))
 	case len(found) == 0:
@@ -200,25 +197,97 @@ func describe(c *candidate) string {
 
 func noRedirects(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
+// probeAll asks every candidate at once whether it is Gitman and returns
+// those that are. Remotes that gave no answer are asked again only while
+// none has answered as Gitman, so a dead mirror does not slow every command.
+func probeAll(ctx context.Context, candidates []*candidate) []*candidate {
+	for attempt := 0; ; attempt++ {
+		var wg sync.WaitGroup
+		for _, c := range candidates {
+			if c.url == nil || c.repo == "" || attempt > 0 && c.err == nil {
+				continue
+			}
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				c.version, c.gitman, c.err = probe(ctx, c.base)
+			}()
+		}
+		wg.Wait()
+		var found []*candidate
+		silent := false
+		for _, c := range candidates {
+			if c.gitman {
+				found = append(found, c)
+			}
+			silent = silent || c.err != nil
+		}
+		if len(found) > 0 || !silent || !pause(ctx, attempt) {
+			return found
+		}
+	}
+}
+
 // probe reports whether base answers as a Gitman server, and its version.
-func probe(ctx context.Context, base string) (string, bool) {
+// An error means there was no answer to judge.
+func probe(ctx context.Context, base string) (string, bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/healthz", nil)
 	if err != nil {
-		return "", false
+		return "", false, err
 	}
 	req.Header.Set("User-Agent", "gitman/"+version)
 	resp, err := (&http.Client{CheckRedirect: noRedirects}).Do(req)
 	if err != nil {
-		return "", false
+		return "", false, cause(err)
 	}
 	_ = resp.Body.Close()
-	values := resp.Header.Values(web.VersionHeader)
-	if len(values) == 0 {
-		return "", false
+	if values := resp.Header.Values(web.VersionHeader); len(values) > 0 {
+		return values[0], true, nil
 	}
-	return values[0], true
+	if gatewayError(resp.StatusCode) {
+		return "", false, fmt.Errorf("it answered %s", resp.Status)
+	}
+	return "", false, nil
+}
+
+// readPauses is how long a read waits before each further attempt. Only
+// reads are repeated: a request that starts or cancels a run may have done
+// so before its answer was lost.
+var readPauses = []time.Duration{500 * time.Millisecond, time.Second, 2 * time.Second}
+
+// pause waits before attempt+1, and reports false when there is none or
+// the command was interrupted.
+func pause(ctx context.Context, attempt int) bool {
+	if attempt >= len(readPauses) {
+		return false
+	}
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(readPauses[attempt]):
+		return true
+	}
+}
+
+// gatewayError reports whether a status is a proxy saying that the server
+// behind it is away, as during a restart.
+func gatewayError(status int) bool {
+	return status == http.StatusBadGateway || status == http.StatusServiceUnavailable || status == http.StatusGatewayTimeout
+}
+
+// cause is a request's error without the method and address Go puts first,
+// which the message around it already names.
+func cause(err error) error {
+	var failed *url.Error
+	if errors.As(err, &failed) {
+		if failed.Timeout() {
+			return errors.New("no answer in time")
+		}
+		return failed.Err
+	}
+	return err
 }
 
 // credential asks Git for the credential it stores for a remote. It never
@@ -270,7 +339,7 @@ func (s *server) request(ctx context.Context, client *http.Client, method, path 
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, &exitError{code: exitNoAnswer, err: &unreachable{base: s.base, err: err}}
+		return nil, &exitError{code: exitNoAnswer, err: &unreachable{base: s.base, err: cause(err)}}
 	}
 	return resp, nil
 }
@@ -295,22 +364,57 @@ func refused(resp *http.Response) error {
 	return noAnswer("the server answered %s", resp.Status)
 }
 
+// read requests a page, again after a pause when the server gave no
+// answer or says it is too busy. When Gitman itself still says so at the
+// end, that is the answer, with its reason.
+func (s *server) read(ctx context.Context, client *http.Client, path, accept string) (*http.Response, error) {
+	for attempt := 0; ; attempt++ {
+		resp, err := s.request(ctx, client, http.MethodGet, path, nil, accept, nil)
+		if err == nil && gatewayError(resp.StatusCode) {
+			if resp.Header.Get(web.VersionHeader) != "" && !pause(ctx, attempt) {
+				return resp, nil
+			}
+			_ = resp.Body.Close()
+			if resp.Header.Get(web.VersionHeader) != "" {
+				continue
+			}
+			err = &exitError{code: exitNoAnswer, err: &unreachable{base: s.base, err: fmt.Errorf("it answered %s", resp.Status)}}
+		}
+		if err == nil {
+			return resp, nil
+		}
+		var gone *unreachable
+		if !errors.As(err, &gone) || !pause(ctx, attempt) {
+			return nil, err
+		}
+	}
+}
+
 // get reads one page as JSON into v.
 func (s *server) get(ctx context.Context, path string, v any) error {
-	return s.exchange(ctx, http.MethodGet, path, nil, v)
-}
-
-// post submits a form, as the page's button does, and reads the answer
-// into v.
-func (s *server) post(ctx context.Context, path string, form url.Values, v any) error {
-	return s.exchange(ctx, http.MethodPost, path, form, v)
-}
-
-func (s *server) exchange(ctx context.Context, method, path string, form url.Values, v any) error {
-	resp, err := s.request(ctx, s.client, method, path, form, "application/json", nil)
+	resp, err := s.read(ctx, s.client, path, "application/json")
 	if err != nil {
 		return err
 	}
+	return s.decode(resp, path, v)
+}
+
+// post submits a form, as the page's button does, and reads the answer
+// into v. It is sent once.
+func (s *server) post(ctx context.Context, path string, form url.Values, v any) error {
+	resp, err := s.request(ctx, s.client, http.MethodPost, path, form, "application/json", nil)
+	var gone *unreachable
+	var dial *net.OpError
+	if errors.As(err, &gone) && (!errors.As(gone.err, &dial) || dial.Op != "dial") {
+		return noAnswer("%w; the server may have done it, so look at gitman runs before trying again", gone)
+	}
+	if err != nil {
+		return err
+	}
+	return s.decode(resp, path, v)
+}
+
+func (s *server) decode(resp *http.Response, path string, v any) error {
 	if resp.StatusCode/100 != 2 {
 		return refused(resp)
 	}
@@ -323,7 +427,7 @@ func (s *server) exchange(ctx context.Context, method, path string, form url.Val
 
 // text reads a step's output, passing each block to w as it arrives.
 func (s *server) text(ctx context.Context, path string, w io.Writer) error {
-	resp, err := s.request(ctx, s.stream, http.MethodGet, path, nil, "text/plain, application/json;q=0.5", nil)
+	resp, err := s.read(ctx, s.stream, path, "text/plain, application/json;q=0.5")
 	if err != nil {
 		return err
 	}

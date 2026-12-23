@@ -6,6 +6,9 @@
 import { el, icon } from "./dom.js";
 import { match, highlight } from "./fuzzy.js";
 
+// nearer is what an item close to the current page gains over others that
+// match about as well.
+const nearer = 4;
 const shown = 60;
 let count = 0;
 
@@ -51,7 +54,8 @@ export class Picker {
   }
 
   // setItems gives the picker its choices: each has a label, and either
-  // an href or a run function, and may have a group, an icon and a hint.
+  // an href or a run function, and may have a group, an icon, a hint, and be
+  // near what is on the page.
   setItems(items) {
     this.items = items;
     this.message = "";
@@ -70,7 +74,7 @@ export class Picker {
     let found = [];
     for (const item of this.items) {
       const m = match(query, item.label);
-      if (m) found.push({ item, ...m });
+      if (m) found.push({ item, at: m.at, score: m.score - (item.near ? nearer : 0) });
     }
     if (query) found.sort((a, b) => a.score - b.score);
     found = found.slice(0, shown);

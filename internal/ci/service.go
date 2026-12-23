@@ -40,12 +40,26 @@ func (s *Service) LatestHeadRunPerRef(ctx context.Context, repoID string) (map[s
 	return selectLatestHeadRunPerRef(ctx, s.db.Q, repoID)
 }
 
-// RunsForRepo returns a page of a repository's runs, newest first. commit,
-// when not empty, limits it to the runs of that commit; before, when
-// nonzero, to runs numbered lower than it, for paging backward through
-// history.
-func (s *Service) RunsForRepo(ctx context.Context, repoID, commit string, before int64, limit int) ([]Summary, error) {
-	return selectRunsForRepo(ctx, s.db.Q, repoID, commit, before, limit)
+// RunFilter picks the runs a list shows; an empty field allows any.
+type RunFilter struct {
+	Commit string
+	Status Status
+	// RefKind limits RefName to branches or tags.
+	RefKind git.Kind
+	RefName string
+	Target  string
+}
+
+// RunsForRepo returns a page of the repository's runs that f picks, newest
+// first: those numbered below before, or the newest given 0.
+func (s *Service) RunsForRepo(ctx context.Context, repoID string, f RunFilter, before int64, limit int) ([]Summary, error) {
+	return selectRunsForRepo(ctx, s.db.Q, repoID, f, before, limit)
+}
+
+// RunTargets lists the targets a repository's runs have resolved to, by
+// name.
+func (s *Service) RunTargets(ctx context.Context, repoID string) ([]string, error) {
+	return selectRunTargets(ctx, s.db.Q, repoID)
 }
 
 // RunsOfRef returns the newest limit runs of one branch or tag, newest
@@ -74,6 +88,33 @@ func (s *Service) LiveForRepo(ctx context.Context, repoID string) ([]Deployment,
 // LiveForRepos is Live, restricted to repoIDs.
 func (s *Service) LiveForRepos(ctx context.Context, repoIDs []string) ([]Deployment, error) {
 	return selectLiveDeploymentsForRepos(ctx, s.db.Q, repoIDs)
+}
+
+// DeploymentsOfTarget returns up to limit of a target's deployments,
+// newest first, after the first skip of them.
+func (s *Service) DeploymentsOfTarget(ctx context.Context, repoID, target string, skip, limit int) ([]Deployment, error) {
+	return selectDeploymentsOfTarget(ctx, s.db.Q, repoID, target, skip, limit)
+}
+
+// Deployment returns one deployment of a repository, or
+// postgres.ErrNotFound.
+func (s *Service) Deployment(ctx context.Context, repoID, deploymentID string) (Deployment, error) {
+	return selectDeployment(ctx, s.db.Q, repoID, deploymentID)
+}
+
+// PreviousForRepo returns, by target, the deployment a rollback of a
+// repository's live one would return to. A target with nothing sound to
+// return to is left out.
+func (s *Service) PreviousForRepo(ctx context.Context, repoID string) (map[string]Deployment, error) {
+	previous, err := selectPreviousDeployments(ctx, s.db.Q, []string{repoID})
+	if err != nil {
+		return nil, err
+	}
+	byTarget := make(map[string]Deployment, len(previous))
+	for _, d := range previous {
+		byTarget[d.Target] = d
+	}
+	return byTarget, nil
 }
 
 // LatestDeploymentPerRef returns, for a repository, the most recent
@@ -225,6 +266,9 @@ func (s *Service) ClaimNext(ctx context.Context, workerID string, defaultTimeout
 		return nil, err
 	}
 	var claim *Claim
+	if err := s.db.Tx(ctx, func(tx postgres.Tx) error { return cancelSupersededDeploys(ctx, tx) }); err != nil {
+		return nil, err
+	}
 	err = s.db.Tx(ctx, func(tx postgres.Tx) error {
 		var err error
 		if claim, err = claimNextRun(ctx, tx, workerID, token.Hash(plain), defaultTimeout, images); err != nil {
@@ -479,9 +523,13 @@ const pruneBatch = 500
 // is kept, so a ref's last result never disappears, and deployment
 // records are never deleted.
 func (s *Service) PruneRuns(ctx context.Context, before time.Time) (int64, error) {
+	kept, err := selectKeptRuns(ctx, s.db.Q)
+	if err != nil {
+		return 0, err
+	}
 	var total int64
 	for {
-		n, err := deleteOldRuns(ctx, s.db.Q, before, pruneBatch)
+		n, err := deleteOldRuns(ctx, s.db.Q, before, kept, pruneBatch)
 		total += n
 		if err != nil || n < pruneBatch {
 			return total, err

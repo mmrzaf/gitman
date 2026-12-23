@@ -132,6 +132,7 @@ func runWeb(args []string) error {
 	}
 	go runRetention(ctx, people, runs, repos, cfg.Retention, log)
 	go runLostRunSweep(ctx, database, runs, log)
+	go runWaitReasons(ctx, runs, log)
 	return app.Run(ctx)
 }
 

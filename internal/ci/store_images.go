@@ -27,7 +27,8 @@ type pipelineFact struct {
 // whose images may still be needed: every queued or running run; the latest
 // run at the head of every branch a ref rule matches; the same for the most
 // recently pushed tags a ref rule matches in each repository; and the run
-// behind each target's live deployment, so it can be run again to roll back.
+// behind each target's live deployment and behind the one a rollback of it
+// would return to, so either can be run again.
 //
 // Older tags do not count. Their runs are history: keeping their images
 // would leave the base images of every past release required for good.
@@ -130,6 +131,22 @@ func selectRequiredPipelines(ctx context.Context, q postgres.Querier) ([]pipelin
 		return nil, false, fmt.Errorf("list live deployment pipelines: %w", err)
 	}
 	if err := collect("live deployment pipelines", rows); err != nil {
+		return nil, false, err
+	}
+
+	rows, err = q.Query(ctx, `
+		SELECT r.id, r.repo_id, repos.name, previous.target || ' rollback', r.pipeline
+		FROM (`+previousDeployments+`) previous
+		JOIN runs r ON r.id = previous.run_id
+		JOIN repos ON repos.id = r.repo_id
+		WHERE r.pipeline IS NOT NULL
+		ORDER BY previous.repo_id, previous.target
+		LIMIT $1
+	`, imageFactsLimit+1)
+	if err != nil {
+		return nil, false, fmt.Errorf("list rollback pipelines: %w", err)
+	}
+	if err := collect("rollback pipelines", rows); err != nil {
 		return nil, false, err
 	}
 

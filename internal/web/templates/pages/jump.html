@@ -14,6 +14,10 @@
       <li><a href="/me?tab=password" data-group="Go to" data-icon="lock">{{template "icon" "lock"}}Change password</a></li>
       {{- if .Person.IsAdmin}}
       <li><a href="/people" data-group="Go to" data-icon="person">{{template "icon" "person"}}People</a></li>
+      <li><a href="/workers" data-group="Go to" data-icon="play">{{template "icon" "play"}}Workers</a></li>
+      <li><a href="/operations" data-group="Go to" data-icon="rerun">{{template "icon" "rerun"}}Operations</a></li>
+      <li><a href="/variables" data-group="Go to" data-icon="code">{{template "icon" "code"}}Variables</a></li>
+      <li><a href="/sessions" data-group="Go to" data-icon="monitor">{{template "icon" "monitor"}}Sessions</a></li>
       {{- end}}
     </ul>
   </section>
@@ -26,6 +30,8 @@
         <a href="/{{.Name}}" data-group="Repositories" data-icon="repo" data-hint="{{.Description}}">{{template "icon" "repo"}}{{.Name}}</a>
         <span class="jump-more">
           <a href="{{refURL .Name .DefaultBranch ""}}" data-group="Files" data-icon="code" data-label="{{.Name}} files">Files</a>
+          <a href="/{{.Name}}/runs" data-group="Runs" data-icon="play" data-label="{{.Name}} runs">Runs</a>
+          <a href="/{{.Name}}/deployments" data-group="Deployments" data-icon="ship" data-label="{{.Name}} deployments">Deployments</a>
           {{- if $.Person.IsAdmin}}
           <a href="/{{.Name}}/settings" data-group="Settings" data-icon="settings" data-label="{{.Name}} settings">Settings</a>
           {{- end}}

@@ -345,7 +345,7 @@ func TestOverviewHasNoTabsAndLinksToWhatIsNotDeployed(t *testing.T) {
 	}
 	// Only production lacks anything, so only its row counts commits not
 	// shipped; staging, at the default branch, is up to date.
-	expect(t, resp, body, http.StatusOK, `<th scope="col">Comparison</th>`, `href="/storefront/commits?base=`+old+`&amp;ref=main">1 commit not deployed</a>`, "Up to date")
+	expect(t, resp, body, http.StatusOK, `<th scope="col">State</th>`, `href="/storefront/commits?base=`+old+`&amp;ref=main">1 commit not deployed</a>`, "Up to date")
 	if n := strings.Count(body, "Up to date"); n != 1 {
 		t.Fatalf("%d targets are up to date, want only staging", n)
 	}
@@ -407,7 +407,7 @@ func TestColumnsFollowWhatThereIs(t *testing.T) {
 
 	// No runs, no deployments.
 	resp, body := b.do(http.MethodGet, "/storefront", nil, nil)
-	expect(t, resp, body, http.StatusOK, `<th scope="col">Commit</th>`, `<th scope="col">Updated</th>`)
+	expect(t, resp, body, http.StatusOK, `>Commit</th>`, `<th scope="col">Updated</th>`)
 	for _, absent := range []string{"Run at head", "Last deployed"} {
 		if strings.Contains(body, absent) {
 			t.Errorf("the Overview has a %q column with nothing in it", absent)
@@ -440,7 +440,7 @@ func TestColumnsFollowWhatThereIs(t *testing.T) {
 	resp, body = b.do(http.MethodGet, "/storefront/commits", nil, nil)
 	expect(t, resp, body, http.StatusOK, `<th scope="col">Run</th>`)
 	resp, body = b.do(http.MethodGet, "/storefront/runs", nil, nil)
-	expect(t, resp, body, http.StatusOK, `<th scope="col">Took</th>`, `<th scope="col">Deployment</th>`)
+	expect(t, resp, body, http.StatusOK, `>Took</th>`, `<th scope="col">Deployed to</th>`)
 }
 
 // A long diff opens its first files and leaves the rest closed, each one a

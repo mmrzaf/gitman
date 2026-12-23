@@ -49,3 +49,22 @@ func runLostRunSweep(ctx context.Context, database *postgres.DB, runs *ci.Servic
 		}
 	}
 }
+
+// waitReasonInterval is how often the web process notes what holds the runs
+// still queued. It is short enough that a wait worth explaining is seen.
+const waitReasonInterval = 10 * time.Second
+
+func runWaitReasons(ctx context.Context, runs *ci.Service, log *slog.Logger) {
+	ticker := time.NewTicker(waitReasonInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if err := runs.RecordWaitReasons(ctx); err != nil && ctx.Err() == nil {
+				log.Warn("could not record why runs wait", "error", err)
+			}
+		}
+	}
+}

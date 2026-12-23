@@ -68,7 +68,7 @@
             <th scope="row" class="table-rowheader"><div class="table-cell">{{template "time" .CreatedAt}}{{if eq .ID $d.CurrentSession}} <span class="chip">this session</span>{{end}}</div></th>
             <td data-label="Last seen"><div class="table-cell">{{template "time" .LastSeenAt}}</div></td>
             <td data-label="Address"><div class="table-cell mono">{{if .IP}}{{.IP}}{{else}}<span class="muted">unknown</span>{{end}}</div></td>
-            <td data-label="Device"><div class="table-cell cell-truncate" title="{{.UserAgent}}">{{if .UserAgent}}{{.UserAgent}}{{else}}<span class="muted">unknown</span>{{end}}</div></td>
+            <td data-label="Device"><div class="table-cell"{{with .UserAgent}} title="{{.}}"{{end}}>{{deviceName .UserAgent}}</div></td>
             <td data-label="Expires"><div class="table-cell">{{template "time" .ExpiresAt}}</div></td>
             <td data-label="Actions" class="cell-shrink cell-end"><div class="table-cell">
               <form method="post" action="/me/sessions/{{.ID}}/revoke" data-confirm="Revoke this session?" data-confirm-detail="{{if eq .ID $d.CurrentSession}}This is the session you are using, so you will be signed out.{{else}}That browser is signed out at once.{{end}}" data-confirm-action="Revoke session">

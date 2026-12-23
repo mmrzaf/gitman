@@ -54,7 +54,7 @@
         {{- if .Data.Repos}}
         {{$run := .Data.HasRun}}
         <div class="table-scroll">
-          <table class="table table-cards table-rich home-repos">
+          <table class="table table-cards table-compact table-rich home-repos">
             <thead><tr>
               <th scope="col">Repository</th>
               <th scope="col">Latest on the default branch</th>
@@ -69,7 +69,7 @@
                     {{with .Description}}<span class="muted repo-description" title="{{.}}">{{.}}</span>{{end}}
                   </span>
                 </div></th>
-                <td data-label="Latest on the default branch" class="cell-truncate"><div class="table-cell">
+                <td data-label="Latest on the default branch" class="cell-truncate cell-plain"><div class="table-cell">
                   {{- if .Head}}
                   {{$name := .Name}}
                   <span class="cell-stack">
@@ -79,10 +79,10 @@
                   {{- else}}<span class="muted">Nothing pushed yet</span>{{end}}
                 </div></td>
                 {{- if $run}}
-                <td data-label="Run" class="cell-shrink home-run"><div class="table-cell">
+                <td data-label="Run" class="cell-shrink cell-plain home-run{{if not (or .Run .Running)}} cell-none{{end}}"><div class="table-cell">
                   {{- $name := .Name}}
 
-                  {{with .Run}}<span class="cell-stack"><a class="run-ref" href="/{{$name}}/runs/{{.Number}}">{{template "status" .Status}}<span>#{{.Number}}</span></a><span class="muted run-origin">{{.RefKind}} {{.RefName}}</span></span>{{else}}<span class="muted">—<span class="visually-hidden"> No runs yet</span></span>{{end}}
+                  {{with .Run}}<span class="cell-stack"><a class="run-ref" href="/{{$name}}/runs/{{.Number}}">{{template "status" .Status}}<span>#{{.Number}}</span></a><span class="muted run-origin" title="{{.RefKind}} {{.RefName}}">{{.RefKind}} {{.RefName}}</span></span>{{else}}<span class="muted">—<span class="visually-hidden"> No runs yet</span></span>{{end}}
                   {{$headRun := .Run}}{{range .Running}}{{if or (not $headRun) (ne .ID $headRun.ID)}}<div class="cluster"><span class="muted">In progress: {{.RefKind}} {{.RefName}}</span><a class="run-ref" href="/{{$name}}/runs/{{.Number}}">{{template "status" .Status}}<span>#{{.Number}}</span></a></div>{{end}}{{end}}
                 </div></td>
                 {{- end}}
@@ -107,22 +107,23 @@
       <div class="panel-scroll" data-live-scroll="deployments">
         {{- if .Data.Deployments}}
         <div class="table-scroll deployments-scroll">
-          <table class="table table-cards deployments-table">
+          <table class="table table-cards table-compact deployments-table">
             <thead><tr>
               <th scope="col">Repository</th>
               <th scope="col">Target</th>
-              <th scope="col">Deployment commit</th>
+              <th scope="col">Version</th>
               <th scope="col">Deployed</th>
-              <th scope="col">Comparison</th>
+              <th scope="col">State</th>
             </tr></thead>
             <tbody>
             {{- range .Data.Deployments}}
               <tr>
+                {{- $t := targetModel .Repo .View}}
                 <th scope="row" class="table-rowheader"><div class="table-cell"><a href="/{{.Repo}}">{{.Repo}}</a></div></th>
-                <td data-label="Target"><div class="table-cell">{{.Target}}</div></td>
-                <td data-label="Deployment commit" class="cell-shrink"><div class="table-cell">{{if ownVersion .Live.Version .Live.Commit}}<span class="version">{{.Live.Version}}</span> {{end}}{{template "commit" (commitModel .Repo .Live.Commit)}}</div></td>
-                <td data-label="Deployed" class="cell-muted"><div class="table-cell">{{template "time" .Live.At}}{{if .Live.Person}} by {{.Live.Person}}{{end}}{{if .Live.RunNumber}} <a href="/{{.Repo}}/runs/{{.Live.RunNumber}}">#{{.Live.RunNumber}}</a>{{end}}</div></td>
-                <td data-label="Comparison" class="cell-shrink"><div class="table-cell">{{if .SinceURL}}<a href="{{.SinceURL}}">{{.Comparison.Label}}</a>{{else}}<span class="muted">{{.Comparison.Label}}</span>{{end}}{{if .Live.FollowsName}} <span class="muted">vs {{.Live.FollowsKind}} {{.Live.FollowsName}}</span>{{end}}</div></td>
+                <td data-label="Target" class="cell-plain"><div class="table-cell"><a href="{{targetURL $t.Repo $t.Target}}">{{$t.Target}}</a></div></td>
+                <td data-label="Version" class="cell-shrink cell-plain"><div class="table-cell">{{template "deployed-version" $t}}</div></td>
+                <td data-label="Deployed" class="cell-muted cell-plain cell-when"><div class="table-cell">{{template "deployed-by" $t}}</div></td>
+                <td data-label="State" class="cell-shrink cell-plain"><div class="table-cell">{{template "deployed-state" $t}}</div></td>
               </tr>
             {{- end}}
             </tbody>

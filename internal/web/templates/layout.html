@@ -33,6 +33,7 @@
         <p class="menu-heading" aria-hidden="true">Signed in as <strong>{{.Person.Username}}</strong>{{if .Person.IsAdmin}} · admin{{end}}</p>
         {{- if .Person.IsAdmin}}
         <a class="menu-item" href="/workers"{{if eq .Name "workers"}} aria-current="page"{{end}}>{{template "icon" "play"}}Workers</a>
+        <a class="menu-item" href="/operations"{{if eq .Name "operations"}} aria-current="page"{{end}}>{{template "icon" "rerun"}}Operations</a>
         <a class="menu-item" href="/variables"{{if eq .Name "variables"}} aria-current="page"{{end}}>{{template "icon" "code"}}Variables</a>
         <a class="menu-item" href="/people"{{if eq .Name "people"}} aria-current="page"{{end}}>{{template "icon" "person"}}People</a>
         <a class="menu-item" href="/sessions"{{if eq .Name "sessions"}} aria-current="page"{{end}}>{{template "icon" "monitor"}}Sessions</a>
@@ -72,6 +73,7 @@
       <a class="repobar-link" href="/{{.Repo.Name}}/activity"{{if eq .Section "activity"}} aria-current="page"{{end}}>{{template "icon" "history"}}Activity</a>
       <a class="repobar-link" href="/{{.Repo.Name}}/commits"{{if eq .Section "commits"}} aria-current="page"{{end}}>{{template "icon" "commit"}}Commits</a>
       <a class="repobar-link" href="/{{.Repo.Name}}/runs"{{if eq .Section "runs"}} aria-current="page"{{end}}>{{template "icon" "play"}}Runs</a>
+      <a class="repobar-link" href="/{{.Repo.Name}}/deployments"{{if eq .Section "deployments"}} aria-current="page"{{end}}>{{template "icon" "ship"}}Deployments</a>
       {{- if $.Person.IsAdmin}}
       <a class="repobar-link" href="/{{.Repo.Name}}/settings"{{if eq .Section "settings"}} aria-current="page"{{end}}>{{template "icon" "settings"}}Settings</a>
       {{- end}}
