@@ -28,6 +28,10 @@ function commands() {
   }));
 }
 
+// here is the repository this page belongs to, whose places are likelier to
+// be meant than another's.
+const here = location.pathname.split(/[/@]/)[1];
+
 function linksIn(root) {
   return [...root.querySelectorAll("[data-jump] a[data-group]")].map((a) => ({
     label: a.dataset.label || a.textContent.trim(),
@@ -35,6 +39,7 @@ function linksIn(root) {
     group: a.dataset.group,
     icon: a.dataset.icon,
     hint: a.dataset.hint,
+    near: here !== "" && a.pathname.split(/[/@]/)[1] === here,
   }));
 }
 
