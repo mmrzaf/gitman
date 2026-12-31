@@ -3,6 +3,12 @@
 What changed in each release, for the people who run Gitman. Newest first.
 Each release's section is also its GitHub release notes.
 
+## [1.4.1] - 2026-12-31
+
+### Fixed
+
+- Image inventory waits long enough for a large or busy Docker host. The worker gives the inventory 60 seconds instead of 20, so it keeps publishing fresh image facts, and automatic image pruning and build-cache enforcement keep working when a host has many images or is building.
+
 ## [1.4.0] - 2026-12-23
 
 Gitman 1.4.0 makes a deployment tell the truth. A version whose run failed

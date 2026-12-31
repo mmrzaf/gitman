@@ -1,6 +1,13 @@
 {
   "releases": [
     {
+      "version": "1.4.1",
+      "releasedOn": "2026-12-31",
+      "items": [
+        "The worker keeps reading a large or busy Docker host's image inventory instead of timing out, so automatic image pruning and build-cache enforcement keep working."
+      ]
+    },
+    {
       "version": "1.4.0",
       "releasedOn": "2026-12-23",
       "items": [

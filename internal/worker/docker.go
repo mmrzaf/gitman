@@ -51,10 +51,13 @@ const removeTimeout = 30 * time.Second
 
 // Image inventory and build-cache pruning can walk a host's whole image
 // store, so they get their own budgets rather than the ten seconds ordinary
-// probes use. A cache prune is the one Docker call that may legitimately
-// take minutes on a large host.
+// probes use. Inventory runs several Docker calls in sequence (list, inspect
+// every image and container, then disk usage), which exceeds a short budget
+// on a busy or large host and would leave pruning without fresh facts. A
+// cache prune is the one Docker call that may legitimately take minutes on a
+// large host.
 const (
-	inventoryTimeout  = 20 * time.Second
+	inventoryTimeout  = 60 * time.Second
 	cachePruneTimeout = 10 * time.Minute
 )
 
